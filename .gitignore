@@ -1,0 +1,52 @@
+# Build outputs
+build/
+build-*/
+build_*/
+build*/
+out/
+bin/
+lib/
+
+# CMake artifacts
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+CMakeUserPresets.json
+
+# Visual Studio / MSBuild
+.vs/
+*.sln
+*.vcxproj*
+*.dir/
+*.suo
+*.user
+*.ncb
+*.tlog
+*.vcxproj.filters
+
+# Binary artifacts
+*.obj
+*.lib
+*.dll
+*.exe
+*.pdb
+*.exp
+*.ilk
+*.idb
+*.bin
+
+# Fetched
+_deps/
+
+# Logs / env
+*.log
+.env
+.env.*
+
+# Local user data
+settings.json
+settings.json.tmp
+*.local
