@@ -35,22 +35,33 @@ struct SettingsUi {
 
 struct Settings {
     /// Settings schema version. Bumped on incompatible changes.
-    int version{1};
+    /// Bumped to 2 in Slice 4 because the schema grew new fields and the
+    /// load path now accepts both legacy and current shapes.
+    int version{2};
 
-    /// Logical provider chosen by the user. Not a secret.
-    /// Empty string means "not configured yet".
-    std::string provider;
+    /// Selected AI provider as a stable lower-case string:
+    ///   "mock" | "gemini" | "deepseek" | "openrouter"
+    /// Stored as a string (not an enum integer) so settings.json remains
+    /// human-readable and stable across enum reorderings. Defaults to
+    /// "mock" so the GUI launches offline-capable on first run.
+    std::string selected_provider{"mock"};
 
-    /// Selected model identifier within that provider. Empty if unset.
-    std::string model;
+    /// Selected model identifier within the active provider. Empty means
+    /// "use the provider's preferred_model() at configure time". Persisted
+    /// in plain settings because model names are not secrets.
+    std::string selected_model;
 
-    /// Reference into the secure secret store for the active provider's key.
-    /// Empty string means "no key reference stored"; the key may still come
-    /// from an environment variable at runtime.
-    std::string secret_id;
+    /// Reference to the secure secret store for the active provider's key.
+    /// Empty means "no key reference stored"; the engine then reports a
+    /// ProviderConfiguration Error on startup.
+    std::string active_secret_id;
 
     /// UI preferences.
     SettingsUi ui;
+
+    /// Runtime-only load metadata. True when a v1 document was converted to
+    /// the v2 shape and should be rewritten once by the application.
+    bool migrated_from_legacy{false};
 
     /// Returns a fresh Settings containing default values.
     [[nodiscard]] static Settings defaults() noexcept;

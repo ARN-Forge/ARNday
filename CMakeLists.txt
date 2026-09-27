@@ -16,6 +16,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
 
+# Resolve OpenSSL in this directory on Windows so its imported targets are
+# visible both to ARN Core and to the runtime-DLL deployment helper below.
+# When ARN Core is added as a sibling subdirectory, targets created by its own
+# find_package(OpenSSL) call are scoped to that subdirectory and cannot be
+# queried from this parent directory.
+if (WIN32)
+    find_package(OpenSSL REQUIRED)
+endif()
+
 # -----------------------------------------------------------------------------
 # ARN Core dependency
 # -----------------------------------------------------------------------------
@@ -37,7 +46,14 @@ if (arn_core_FOUND)
     set(ARNDAY_ARN_CORE_SOURCE "find_package(arn_core)")
 elseif (EXISTS "${ARNDAY_ARN_CORE_DIR}/CMakeLists.txt")
     message(STATUS "ARNday: arn_core package not found locally; using sibling ARN Core at ${ARNDAY_ARN_CORE_DIR}")
+    # ARN Core is a dependency here. Keep its standalone tests out of ARNday's
+    # CTest registry; EXCLUDE_FROM_ALL otherwise registers test executables
+    # that are intentionally not built by the ARNday build.
+    set(_arnday_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
     add_subdirectory("${ARNDAY_ARN_CORE_DIR}" "${CMAKE_BINARY_DIR}/_arn_core_build" EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_arnday_saved_build_testing}")
+    unset(_arnday_saved_build_testing)
     set(ARNDAY_ARN_CORE_SOURCE "add_subdirectory(${ARNDAY_ARN_CORE_DIR})")
 else()
     message(FATAL_ERROR
@@ -104,6 +120,7 @@ add_library(arnday_engine STATIC
     src/engine/assistant_engine.cpp
     src/engine/event_bus.cpp
     src/engine/engine_event.cpp
+    src/engine/provider_kind.cpp
     src/tools/current_datetime_tool.cpp
     src/tools/memory_note_tool.cpp
 )
@@ -112,12 +129,16 @@ target_link_libraries(arnday_engine PUBLIC arnday_core arn::core arnday::secret_
 add_library(arnday::engine ALIAS arnday_engine)
 
 # -----------------------------------------------------------------------------
-# arnday_dev — MockModelProvider. Linked ONLY into the REPL executable, the
-# Qt GUI executable (for the offline smoke path), and the slice-2/3 test
-# binaries. Never into arnday_core / arnday_engine.
+# arnday_dev — MockModelProvider and the mock side of the provider factory.
+# Linked into the REPL executable, the Qt GUI executable (for the offline
+# smoke path), and the slice-2/3 test binaries. Never into arnday_core or
+# arnday_engine itself — the factory entry point declared in
+# arnday/provider_kind.hpp is satisfied by this library, so any code that
+# wants to produce a MockModelProvider must link arnday_dev.
 # -----------------------------------------------------------------------------
 add_library(arnday_dev STATIC
     src/dev/mock_model_provider.cpp
+    src/dev/mock_provider_factory.cpp
 )
 arnday_apply_common_settings(arnday_dev)
 target_link_libraries(arnday_dev PUBLIC arnday_core arn::core)
@@ -135,18 +156,31 @@ add_library(arnday::core ALIAS arnday_core)
 # (0xC0000135) when launching arnday.exe, arnday_gui.exe or any test binary.
 # -----------------------------------------------------------------------------
 if (WIN32 AND TARGET OpenSSL::SSL AND TARGET OpenSSL::Crypto)
-    function(arnday_deploy_openssl_dlls target)
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:${target}>"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:OpenSSL::SSL>"
-                "$<TARGET_FILE:OpenSSL::Crypto>"
-                "$<TARGET_FILE_DIR:${target}>"
-            COMMENT "Deploying OpenSSL runtime DLLs next to ${target}"
-            VERBATIM
-        )
-    endfunction()
+    # FindOpenSSL exposes the MSVC import libraries as TARGET_FILE, not the
+    # runtime DLLs. Discover the latter beside the selected OpenSSL install.
+    get_filename_component(_arnday_openssl_root "${OPENSSL_INCLUDE_DIR}" DIRECTORY)
+    file(GLOB _arnday_openssl_runtime_dlls CONFIGURE_DEPENDS
+        "${_arnday_openssl_root}/bin/libssl-*.dll"
+        "${_arnday_openssl_root}/bin/libcrypto-*.dll"
+    )
+
+    if (_arnday_openssl_runtime_dlls)
+        function(arnday_deploy_openssl_dlls target)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "$<TARGET_FILE_DIR:${target}>"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${_arnday_openssl_runtime_dlls}
+                    "$<TARGET_FILE_DIR:${target}>"
+                COMMENT "Deploying OpenSSL runtime DLLs next to ${target}"
+                VERBATIM
+            )
+        endfunction()
+    else()
+        function(arnday_deploy_openssl_dlls target)
+            # A static OpenSSL installation has no runtime DLLs to deploy.
+        endfunction()
+    endif()
 else()
     function(arnday_deploy_openssl_dlls target)
         # No-op on non-Windows or when OpenSSL isn't an imported target.
@@ -387,7 +421,56 @@ if (ARNDAY_BUILD_TESTS)
         target_link_libraries(arnday_message_model_test
             PRIVATE arnday_core arnday::qt_bridge Qt6::Core Qt6::Test)
         add_test(NAME arnday_message_model COMMAND arnday_message_model_test)
+
+        add_executable(arnday_engine_bridge_provider_test
+            tests/engine_bridge_provider_test.cpp)
+        set_target_properties(arnday_engine_bridge_provider_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(arnday_engine_bridge_provider_test
+            PRIVATE arnday_core arnday::qt_bridge Qt6::Core Qt6::Test)
+        add_test(NAME arnday_engine_bridge_provider
+            COMMAND arnday_engine_bridge_provider_test)
+
+        # Instantiate the same compiled QML module as the production GUI and
+        # assert that both routed pages receive geometry, expose their expected
+        # controls, survive repeated navigation, and render a Mock response.
+        qt_add_executable(arnday_qml_navigation_test
+            MANUAL_FINALIZATION
+            tests/qml_navigation_test.cpp
+        )
+        target_link_libraries(arnday_qml_navigation_test
+            PRIVATE
+                arnday::qt_bridge
+                Qt6::Core
+                Qt6::Gui
+                Qt6::Qml
+                Qt6::Quick
+                Qt6::QuickControls2
+                Qt6::Test
+        )
+        qt_add_qml_module(arnday_qml_navigation_test
+            URI ARNday
+            VERSION 1.0
+            OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml_test/ARNday"
+            QML_FILES ${ARNDAY_QML_FILES}
+        )
+        qt_finalize_executable(arnday_qml_navigation_test)
+        add_test(NAME arnday_qml_navigation COMMAND arnday_qml_navigation_test)
+        set_tests_properties(arnday_qml_navigation PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        )
     endif()
+
+    # --- Slice 4 provider-configuration tests ---------------------------
+    # Pure-C++ provider mapping tests. No Qt, no network, no key files.
+    # Links against arnday_engine because selectable_providers lives in
+    # src/engine/provider_kind.cpp, and against arnday_dev because
+    # produce_mock_provider lives in src/dev/mock_provider_factory.cpp.
+    # The test only exercises the mock factory as a sanity check that the
+    # symbol resolves — it never invokes the mock provider over the wire.
+    add_executable(arnday_provider_config_test tests/provider_config_test.cpp)
+    target_link_libraries(arnday_provider_config_test
+        PRIVATE arnday_core arnday::engine arnday::dev)
+    add_test(NAME arnday_provider_config COMMAND arnday_provider_config_test)
 
     # Deploy OpenSSL runtime DLLs to every test executable so ctest can
     # launch them without the OpenSSL bin/ directory on PATH.
@@ -400,7 +483,10 @@ if (ARNDAY_BUILD_TESTS)
             arnday_engine_cancellation_test
             arnday_engine_confirmation_test
             arnday_secret_boundary_test
-            arnday_message_model_test)
+            arnday_message_model_test
+            arnday_engine_bridge_provider_test
+            arnday_qml_navigation_test
+            arnday_provider_config_test)
         arnday_deploy_openssl_dlls(${test_target})
     endforeach()
 endif()

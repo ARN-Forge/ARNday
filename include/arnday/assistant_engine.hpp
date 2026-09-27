@@ -82,15 +82,19 @@ namespace arnday {
 //   5. Select the model (explicit model_id or preferred_model()).
 // ---------------------------------------------------------------------------
 struct EngineConfig {
-    /// Logical ARNday provider. Defaults to gemini.
-    ProviderId provider_id{ProviderId::gemini};
+    /// Logical ARNday provider. Defaults to mock so first launch / tests /
+    /// CI work fully offline. The Qt GUI re-creates this with the
+    /// persisted selected_provider at startup.
+    ProviderId provider_id{ProviderId::mock};
 
     /// ARN Core ProviderType that we actually instantiate.
-    /// Defaults to gemini. Tests may override via provider_override.
-    arn::core::ProviderType core_provider_type{arn::core::ProviderType::gemini};
+    /// Defaults to custom (which corresponds to ProviderId::mock via
+    /// `to_core_provider_type`). Tests may override via provider_override.
+    arn::core::ProviderType core_provider_type{arn::core::ProviderType::custom};
 
     /// Stable ARNday secret identifier. Defaults to the standard one for
     /// the chosen provider_id. Empty means "do not read any secret".
+    /// Always empty when provider_id == ProviderId::mock.
     std::string secret_id;
 
     /// Optional explicit model id. Empty means use the provider's
@@ -116,10 +120,11 @@ struct EngineConfig {
     /// `make_platform_secret_store()` is used when nullptr.
     std::shared_ptr<ISecretStore> secret_store;
 
-    /// Test/REPL ONLY: if non-null, the engine uses this provider directly
-    /// with a deterministic fake key "mock-key". The secret_store is not
-    /// consulted. The application-facing UI code MUST NOT set this field;
-    /// it exists exclusively for engine_lifecycle_test and the REPL.
+    /// Test/REPL ONLY: if non-null, the engine uses this provider directly.
+    /// A mock override uses a deterministic fake key and never consults the
+    /// secret store. A production override still obtains its credential from
+    /// secret_store; this makes the production credential path testable
+    /// offline without changing the application-facing ownership model.
     std::shared_ptr<arn::core::IModelProvider> provider_override;
 };
 

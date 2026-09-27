@@ -9,6 +9,8 @@ import ARNday
 
 Item {
     id: root
+    readonly property int instantiatedMessageCount: _instantiatedMessageCount
+    property int _instantiatedMessageCount: 0
 
     function scrollToBottom() {
         listView.positionViewAtEnd()
@@ -23,6 +25,7 @@ Item {
         // Conversation list
         ListView {
             id: listView
+            objectName: "chatMessageList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: chatModel
@@ -37,6 +40,8 @@ Item {
                 role: model.role
                 text: model.text
                 state: model.state
+                Component.onCompleted: root._instantiatedMessageCount += 1
+                Component.onDestruction: root._instantiatedMessageCount -= 1
             }
 
             // Initial scroll to bottom when the model is first populated.
@@ -85,6 +90,7 @@ Item {
         // Composer
         Composer {
             id: composer
+            objectName: "chatComposer"
             Layout.fillWidth: true
             onSubmit: function(text) {
                 engineBridge.sendPrompt(text)

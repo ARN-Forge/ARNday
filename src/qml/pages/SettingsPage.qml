@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 //
-// SettingsPage.qml — provider / model / API key / general app settings.
+// SettingsPage.qml — Slice 4 settings surface.
 //
-// Slice 3 deliberately scopes this page to UI structure + the API-key
-// secure-store flow. Real provider wiring belongs to later slices.
+// Sections:
+//   - Provider  (dropdown of selectable providers)
+//   - Model     (text field, optional, falls back to provider's preferred)
+//   - API key   (per-provider, secure backend; never echoed)
+//
+// Selected provider drives `engineBridge.selectedProvider` and triggers a
+// rebuild. Selected model drives `engineBridge.selectedModel`. API key
+// editing is per-provider; saving or removing does NOT auto-switch the
+// active provider.
 
 import QtQuick
 import QtQuick.Controls.Fusion
@@ -13,8 +20,32 @@ import ARNday
 Item {
     id: root
 
+    // The currently-focused provider for key editing. Defaults to the
+    // engine's selected provider so the user immediately sees "is this
+    // provider configured?" rather than a blank panel.
+    property string focusedProvider: engineBridge.selectedProvider
+    property bool focusedProviderConfigured: false
+
     function refresh() {
-        // Hook for future C++-driven refresh of fields if needed.
+        focusedProviderConfigured = engineBridge.apiKeyConfiguredFor(focusedProvider)
+    }
+
+    function providerLabel(providerId) {
+        const labels = {
+            "mock":       qsTr("Mock / Development"),
+            "gemini":     qsTr("Gemini"),
+            "deepseek":   qsTr("DeepSeek"),
+            "openrouter": qsTr("OpenRouter")
+        }
+        return labels[providerId] !== undefined ? labels[providerId] : providerId
+    }
+
+    onFocusedProviderChanged: refresh()
+    Component.onCompleted: refresh()
+
+    Connections {
+        target: engineBridge
+        function onApiKeyConfiguredChanged() { root.refresh() }
     }
 
     ScrollView {
@@ -40,7 +71,7 @@ Item {
                     font.bold: true
                 }
                 Label {
-                    text: qsTr("Provider, model, and credentials. Mock provider is active in this build.")
+                    text: qsTr("Provider, model, and credentials. Mock / Development works offline; production providers require a stored API key.")
                     color: "#8B94A6"
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
@@ -48,10 +79,11 @@ Item {
                 }
             }
 
-            // ---- Provider / Model section (read-only in Slice 3) -----------
+            // ---- Provider / Model section ------------------------------
             SettingsSection {
                 Layout.fillWidth: true
-                title: qsTr("Provider")
+                title: qsTr("Provider & Model")
+
                 RowLayout {
                     spacing: 12
                     Layout.fillWidth: true
@@ -60,54 +92,131 @@ Item {
                         color: "#A8B0BF"
                         Layout.preferredWidth: 160
                     }
-                    Label {
-                        text: engineBridge.providerName || qsTr("(loading)")
-                        color: "#E6E8EC"
-                        font.pixelSize: 14
+                    ComboBox {
+                        id: providerCombo
+                        objectName: "providerSelector"
+                        Layout.fillWidth: true
+                        model: engineBridge.availableProviders
+                        currentIndex: Math.max(0, model.indexOf(engineBridge.selectedProvider))
+                        textRole: ""
+                        displayText: root.providerLabel(model[currentIndex] || "")
+                        delegate: ItemDelegate {
+                            required property var modelData
+                            required property int index
+                            width: providerCombo.width
+                            text: root.providerLabel(modelData)
+                            highlighted: providerCombo.highlightedIndex === index
+                        }
+                        onActivated: {
+                            const id = model[currentIndex]
+                            if (id !== engineBridge.selectedProvider) {
+                                engineBridge.setSelectedProvider(id)
+                                root.focusedProvider = id
+                            }
+                        }
                     }
                 }
+
                 RowLayout {
                     spacing: 12
                     Layout.fillWidth: true
                     Label {
-                        text: qsTr("Active model:")
+                        text: qsTr("Model id:")
                         color: "#A8B0BF"
                         Layout.preferredWidth: 160
                     }
-                    Label {
-                        text: engineBridge.modelName || qsTr("(loading)")
+                    TextField {
+                        id: modelField
+                        objectName: "modelField"
+                        Layout.fillWidth: true
+                        text: engineBridge.selectedModel
+                        placeholderText: engineBridge.ready
+                            ? qsTr("provider default (model field is optional)")
+                            : qsTr("(engine initialising)")
                         color: "#E6E8EC"
-                        font.pixelSize: 14
+                        background: Rectangle {
+                            radius: 8
+                            color: "#161A21"
+                            border.color: modelField.activeFocus ? "#3C557E" : "#2C3548"
+                            border.width: 1
+                        }
+                        onEditingFinished: {
+                            if (text !== engineBridge.selectedModel) {
+                                engineBridge.setSelectedModel(text)
+                            }
+                        }
                     }
                 }
+
                 Label {
-                    text: qsTr("Switching real providers happens in a later slice. The GUI is currently wired to the offline MockModelProvider.")
-                    color: "#6A7384"
-                    font.pixelSize: 11
+                    objectName: "providerStatus"
+                    text: engineBridge.ready
+                        ? qsTr("Currently loaded: ") + engineBridge.providerName
+                              + " · " + engineBridge.modelName
+                        : (engineBridge.lastError.length > 0
+                            ? engineBridge.lastError
+                            : qsTr("Engine initialising…"))
+                    color: engineBridge.ready ? "#7AD18D" : "#F1A0A4"
+                    font.pixelSize: 12
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
             }
 
-            // ---- Credentials section --------------------------------------
+            // ---- Credentials section ------------------------------------
             SettingsSection {
                 Layout.fillWidth: true
-                title: qsTr("Credentials (Gemini)")
+                title: qsTr("API Key — ") + root.providerLabel(root.focusedProvider)
+
                 Label {
-                    text: engineBridge.apiKeyConfigured
-                          ? qsTr("Status: a Gemini API key is stored securely on this machine.")
-                          : qsTr("Status: no API key is stored yet.")
-                    color: engineBridge.apiKeyConfigured ? "#7AD18D" : "#8B94A6"
+                    objectName: "apiKeyStatus"
+                    text: root.focusedProvider === "mock"
+                        ? qsTr("Status: no API key is needed in offline development mode.")
+                        : (root.focusedProviderConfigured
+                            ? qsTr("Status: an API key is stored securely for this provider.")
+                            : qsTr("Status: no API key is stored for this provider."))
+                    color: root.focusedProvider === "mock" || root.focusedProviderConfigured
+                        ? "#7AD18D" : "#8B94A6"
                     font.pixelSize: 13
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                 }
+
                 Label {
-                    text: qsTr("ARNday stores keys in the Windows Credential Manager (encrypted with DPAPI under your user profile). The key never appears in plaintext in the UI or in settings.json.")
+                    text: root.focusedProvider === "mock"
+                        ? qsTr("The Mock / Development provider does not require a key.")
+                        : qsTr("ARNday stores keys in the Windows Credential Manager (encrypted with DPAPI under your user profile). The key never appears in plaintext in the UI or in settings.json.")
                     color: "#6A7384"
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Label {
+                        text: qsTr("Switch provider to edit")
+                        color: "#A8B0BF"
+                        Layout.preferredWidth: 200
+                    }
+                    ComboBox {
+                        id: credProviderCombo
+                        Layout.fillWidth: true
+                        model: engineBridge.availableProviders
+                        currentIndex: Math.max(0, model.indexOf(root.focusedProvider))
+                        displayText: root.providerLabel(model[currentIndex] || "")
+                        delegate: ItemDelegate {
+                            required property var modelData
+                            required property int index
+                            width: credProviderCombo.width
+                            text: root.providerLabel(modelData)
+                            highlighted: credProviderCombo.highlightedIndex === index
+                        }
+                        onActivated: {
+                            root.focusedProvider = model[currentIndex]
+                        }
+                    }
                 }
 
                 RowLayout {
@@ -120,11 +229,15 @@ Item {
                     }
                     TextField {
                         id: apiKeyField
+                        objectName: "apiKeyField"
                         Layout.fillWidth: true
                         echoMode: TextInput.Password
-                        placeholderText: engineBridge.apiKeyConfigured
-                            ? qsTr("•••••••• (leave blank to keep existing)")
-                            : qsTr("paste your Gemini API key")
+                        placeholderText: root.focusedProvider === "mock"
+                            ? qsTr("(no key required for Mock)")
+                            : (root.focusedProviderConfigured
+                                ? qsTr("•••••••• (leave blank to keep existing)")
+                                : qsTr("paste your API key"))
+                        enabled: root.focusedProvider !== "mock"
                         color: "#E6E8EC"
                         background: Rectangle {
                             radius: 8
@@ -134,10 +247,10 @@ Item {
                         }
                     }
                     Button {
-                        text: qsTr("Save")
-                        enabled: apiKeyField.text.length > 0
+                        text: root.focusedProviderConfigured ? qsTr("Replace") : qsTr("Save")
+                        enabled: root.focusedProvider !== "mock" && apiKeyField.text.length > 0
                         onClicked: {
-                            engineBridge.saveApiKey(apiKeyField.text)
+                            engineBridge.saveApiKeyFor(root.focusedProvider, apiKeyField.text)
                             apiKeyField.text = ""
                         }
                         background: Rectangle {
@@ -154,8 +267,9 @@ Item {
                     }
                     Button {
                         text: qsTr("Remove")
-                        enabled: engineBridge.apiKeyConfigured
-                        onClicked: engineBridge.removeApiKey()
+                        enabled: root.focusedProvider !== "mock"
+                              && root.focusedProviderConfigured
+                        onClicked: engineBridge.removeApiKeyFor(root.focusedProvider)
                         background: Rectangle {
                             radius: 8
                             color: parent.down ? "#3F2226" : (parent.hovered ? "#3A1F22" : "#2A171A")
@@ -173,7 +287,7 @@ Item {
                 }
             }
 
-            // ---- General section ------------------------------------------
+            // ---- General section -----------------------------------------
             SettingsSection {
                 Layout.fillWidth: true
                 title: qsTr("General")
@@ -227,6 +341,7 @@ Item {
     // Inline component: titled section card.
     component SettingsSection : Rectangle {
         id: sectionRoot
+        default property alias content: sectionCol.data
         property string title: ""
         color: "#161A21"
         radius: 10

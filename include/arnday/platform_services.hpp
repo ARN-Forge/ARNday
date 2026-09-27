@@ -10,12 +10,15 @@
 #include <string>
 #include <string_view>
 
+#include <arn/core/provider/model_provider.hpp>
+
 namespace arnday {
 
-/// Strongly-typed enumeration of provider identifiers whose credentials the
-/// secret store may persist. Used as a stable mapping from "selectable
-/// provider in the UI" to "secret reference identifier".
+/// Strongly-typed enumeration of selectable AI providers ARNday can use.
+/// Production entries (gemini/deepseek/openrouter) require a real secret;
+/// `mock` is the offline deterministic development/test provider.
 enum class ProviderId {
+    mock,
     gemini,
     deepseek,
     openrouter,
@@ -23,6 +26,7 @@ enum class ProviderId {
 
 /// Returns the canonical ARNday secret identifier for a provider's API key.
 /// Stable across versions; safe to write into settings.json.
+/// Returns an empty string for ProviderId::mock (no secret required).
 [[nodiscard]] std::string secret_id_for(ProviderId provider);
 
 /// Parses a secret identifier back into a ProviderId. Returns std::nullopt-equivalent
@@ -36,6 +40,25 @@ struct ParsedSecretId {
 /// refers to. `recognized == false` means the id is not an ARNday provider key
 /// reference (it may be a test or user-defined identifier).
 [[nodiscard]] ParsedSecretId try_provider_from_secret_id(std::string_view id) noexcept;
+
+/// Convert between the ARNday-facing ProviderId enum and the persisted string
+/// used in settings.json. `provider_id_to_string` returns a stable lower-case
+/// identifier ("mock", "gemini", "deepseek", "openrouter"); `provider_id_from_string`
+/// returns ProviderId::mock for an unknown name (deliberate fallback for the
+/// default ARNday-offline case so the GUI stays usable with a corrupt or older
+/// settings file).
+[[nodiscard]] std::string_view provider_id_to_string(ProviderId p) noexcept;
+[[nodiscard]] ProviderId       provider_id_from_string(std::string_view s) noexcept;
+
+/// Translate an ARNday ProviderId into the corresponding ARN Core
+/// ProviderType. `ProviderId::mock` returns ProviderType::custom (used to mark
+/// a non-built-in provider; the ARN Core factory is bypassed and the mock
+/// provider is injected instead). Unknown input is treated as ProviderId::mock.
+[[nodiscard]] arn::core::ProviderType to_core_provider_type(ProviderId p) noexcept;
+
+/// True iff the provider requires an API key from the user. The mock provider
+/// does not.
+[[nodiscard]] bool provider_requires_api_key(ProviderId p) noexcept;
 
 /// Cross-platform per-user configuration directory for ARNday.
 ///   Windows : %APPDATA%\ARNday     (created on demand)

@@ -8,9 +8,13 @@
 //     "engineBridge" so QML can reach it.
 //   * Register the ChatMessageModel under "chatModel".
 //   * Set up the QSettings (organization / app name) for future Qt-side
-//     preferences persistence (not yet used in Slice 3).
+//     preferences persistence.
 //   * Load src/qml/Main.qml.
 //   * On exit, drive EngineBridge::shutdownEngine() deterministically.
+//
+// Slice 4: the engine is configured from persisted settings (default
+// "mock"); production providers are activated by the user via the
+// Settings page. Real-provider validation remains a manual step.
 //
 // We do NOT touch the headless REPL entry point at src/app/main.cpp.
 
@@ -51,10 +55,9 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
 
     arnday::EngineBridge bridge;
-    if (!bridge.startWithMockProvider()) {
+    if (!bridge.startWithConfiguredProvider()) {
         return 1;
     }
-    bridge.refreshApiKeyConfigured();
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("engineBridge", &bridge);

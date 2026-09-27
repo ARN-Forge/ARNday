@@ -10,6 +10,7 @@
 
 #include "arnday/assistant_engine.hpp"
 #include "arnday/arnday_tools.hpp"
+#include "arnday/provider_kind.hpp"
 
 #include <chrono>
 #include <type_traits>
@@ -119,10 +120,10 @@ private:
 // AssistantEngine
 // ===========================================================================
 AssistantEngine::AssistantEngine(EngineConfig cfg) : cfg_(std::move(cfg)) {
-    if (cfg_.secret_id.empty() && cfg_.provider_override == nullptr) {
+    if (cfg_.secret_id.empty() && provider_requires_api_key(cfg_.provider_id)) {
         cfg_.secret_id = secret_id_for(cfg_.provider_id);
     }
-    if (!cfg_.secret_store && cfg_.provider_override == nullptr) {
+    if (!cfg_.secret_store && provider_requires_api_key(cfg_.provider_id)) {
         cfg_.secret_store = make_platform_secret_store();
     }
     tools_ = make_default_tool_registry(&scratchpad_);
@@ -296,26 +297,51 @@ void AssistantEngine::worker_configure() {
     session->set_confirmation_handler(approval->make_callback());
     approval_ = std::move(approval);
 
-    arn::core::ApiResult cfg_result{false, "not configured"};
+    auto provider = cfg_.provider_override;
+    if (!provider) {
+        provider = produce_provider(cfg_.provider_id);
+    }
+    if (!provider) {
+        publish_event(EngineEvent::error(EngineErrorStage::ProviderConfiguration,
+            "Could not construct the selected provider."));
+        session_ = std::move(session);
+        session_view_.store(session_.get(), std::memory_order_release);
+        return;
+    }
 
-    if (cfg_.provider_override) {
-        std::string fake_key = kMockKey;
-        cfg_result = session->configure_provider(cfg_.provider_override, fake_key);
-        clear_secret_value(fake_key);
-    } else {
-        std::optional<std::string> key = fetch_api_key();
+    std::string key_to_use;
+    if (provider_requires_api_key(cfg_.provider_id)) {
+        auto key = fetch_api_key();
         if (!key.has_value()) {
             publish_event(EngineEvent::error(EngineErrorStage::ProviderConfiguration,
                 "Could not resolve an API key. The secret store is empty, unsupported, "
-                "or the backend failed. Set the key once via the planned UI, or use "
-                "a development provider_override."));
+                "or the backend failed. Set the key once via Settings, or switch to the "
+                "offline Mock provider."));
             session_ = std::move(session);
             session_view_.store(session_.get(), std::memory_order_release);
             return;
         }
-        cfg_result = session->configure_provider(cfg_.core_provider_type, *key);
+        key_to_use = std::move(*key);
         clear_secret_value(*key);
+    } else {
+        key_to_use = kMockKey;
     }
+
+    // AgentSession owns the credential copy required by subsequent prompts.
+    // This temporary can be scrubbed as soon as configure_provider returns.
+    arn::core::ApiResult cfg_result =
+        session->configure_provider(std::move(provider), key_to_use);
+    // A provider should never echo credentials, but defensively remove an
+    // exact credential occurrence before any provider error reaches the UI.
+    if (!key_to_use.empty()) {
+        std::size_t position = 0;
+        while ((position = cfg_result.message.find(key_to_use, position))
+               != std::string::npos) {
+            cfg_result.message.replace(position, key_to_use.size(), "[redacted]");
+            position += sizeof("[redacted]") - 1;
+        }
+    }
+    clear_secret_value(key_to_use);
 
     if (!cfg_result.ok) {
         publish_event(EngineEvent::error(EngineErrorStage::ProviderConfiguration,
@@ -332,7 +358,7 @@ void AssistantEngine::worker_configure() {
     session_ = std::move(session);
     session_view_.store(session_.get(), std::memory_order_release);
 
-    const std::string provider_name{ arn::core::provider_type_name(session_->active_provider()) };
+    const std::string provider_name{human_provider_name(cfg_.provider_id)};
     publish_event(EngineEvent::ready(
         provider_name,
         session_->active_model(),

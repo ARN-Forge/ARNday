@@ -4,49 +4,64 @@
 //
 // Owning model for the GUI process:
 //   * EngineBridge  — QObject, this file. Owns AssistantEngine, ChatMessageModel,
-//                     QTimer-based event drainer, secret-store handle, and the
-//                     single "is the engine busy" flag surfaced to QML.
+//                     QTimer-based event drainer, secret-store handle, persisted
+//                     Settings, and the single "is the engine busy" flag surfaced
+//                     to QML.
 //   * AssistantEngine — created on the GUI thread; the engine itself spawns
 //                       its worker thread internally via start(). EngineBridge
-//                       owns the lifetime.
+//                       owns the lifetime and replaces it when the user
+//                       changes provider or model settings.
 //   * ChatMessageModel — created here, exposed to QML as `chatModel`.
-//   * ISecretStore — used only for `saveApiKey` / `removeApiKey` and the
-//                    `apiKeyConfigured` check; the secret value never crosses
-//                    back into the GUI.
+//   * ISecretStore — used only for `saveApiKeyFor`, `removeApiKeyFor`,
+//                    and per-provider `apiKeyConfiguredFor` queries. The
+//                    secret value never crosses back into the GUI.
 //
-// QML contract (recommended):
+// QML contract (Slice 4):
 //   Properties: ready, busy, currentAssistantText, activityText, lastError,
-//               confirmationPending, confirmationDescription, providerName,
-//               modelName, apiKeyConfigured, secretId
+//               confirmationPending, confirmationSummary, confirmationTool,
+//               confirmationChangesState,
+//               selectedProvider, selectedModel,
+//               apiKeyConfigured (legacy per-current-provider indicator)
 //   Invokables: sendPrompt(QString), cancel(), resetConversation(),
-//               answerConfirmation(bool), saveApiKey(QString), removeApiKey()
-//   Signals:    userMessageAccepted(QString),
-//               assistantMessageStarted(),
-//               assistantToken(QString),
-//               assistantMessageFinished(),
-//               activityChanged(QString),
-//               errorOccurred(QString),
-//               confirmationRequested(QString summary, QString tool,
-//                                    QString token, bool changesState),
-//               confirmationResolved(),
-//               conversationReset(),
-//               readyChanged(bool),
-//               busyChanged(bool),
-//               apiKeyConfiguredChanged(bool)
+//               answerConfirmation(bool),
+//               setSelectedProvider(QString),
+//               setSelectedModel(QString),
+//               saveApiKeyFor(QString providerId, QString text),
+//               removeApiKeyFor(QString providerId),
+//               apiKeyConfiguredFor(QString providerId) -> bool,
+//               refreshApiKeyConfigured()
+//   Signals:    userMessageAccepted, assistantMessageStarted, assistantToken,
+//               assistantMessageFinished, activityChanged, errorOccurred,
+//               confirmationRequested, confirmationResolved, conversationReset,
+//               selectedProviderChanged, selectedModelChanged,
+//               apiKeyConfiguredChanged, readyChanged, busyChanged,
+//               apiKeySaved, apiKeyRemoved.
+//
+// Secret boundary:
+//   * saveApiKeyFor(text) takes a QString from the password QML input,
+//     converts to std::string, passes straight to the secret store, and
+//     immediately clears the local copy via clear_secret_value().
+//   * removeApiKeyFor(text) is a metadata-only op; the secret value is
+//     never touched.
+//   * apiKeyConfiguredFor returns bool ONLY; the plaintext value is never
+//     readable through any EngineBridge / QML API.
+//   * Settings contains only opaque secret identifiers, never key material.
 
 #pragma once
 
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <filesystem>
+#include <functional>
 #include <memory>
 
 #include "arnday/assistant_engine.hpp"
 #include "arnday/engine_event.hpp"
 #include "arnday/event_bus.hpp"
-#include "arnday/mock_model_provider.hpp"
 #include "arnday/platform_services.hpp"
 #include "arnday/secret_store.hpp"
+#include "arnday/settings.hpp"
 
 #include "message_model.hpp"
 
@@ -71,21 +86,28 @@ class EngineBridge : public QObject {
                NOTIFY confirmationPendingChanged)
     Q_PROPERTY(QString providerName READ providerName NOTIFY providerNameChanged)
     Q_PROPERTY(QString modelName READ modelName NOTIFY modelNameChanged)
+    Q_PROPERTY(QString selectedProvider READ selectedProvider
+               NOTIFY selectedProviderChanged)
+    Q_PROPERTY(QString selectedModel READ selectedModel
+               NOTIFY selectedModelChanged)
     Q_PROPERTY(bool apiKeyConfigured READ apiKeyConfigured
                NOTIFY apiKeyConfiguredChanged)
+    Q_PROPERTY(QStringList availableProviders READ availableProviders CONSTANT)
 
 public:
+    using ProviderFactory = std::function<
+        std::shared_ptr<arn::core::IModelProvider>(ProviderId)>;
+
     explicit EngineBridge(QObject* parent = nullptr);
+    EngineBridge(std::shared_ptr<ISecretStore> secretStore,
+                 std::filesystem::path settingsFile,
+                 ProviderFactory providerFactory = {},
+                 QObject* parent = nullptr);
     ~EngineBridge() override;
 
     // Lifecycle
-    bool startWithMockProvider();
+    bool startWithConfiguredProvider();
     void shutdownEngine();
-
-    // Re-queries the secret store for the active provider's key existence
-    // and emits apiKeyConfiguredChanged(). Public so the GUI entry point
-    // can refresh on startup.
-    void refreshApiKeyConfigured();
 
     // Property getters
     bool ready() const { return ready_; }
@@ -99,13 +121,13 @@ public:
     bool confirmationChangesState() const { return confirmation_changes_state_; }
     QString providerName() const { return provider_name_; }
     QString modelName() const { return model_name_; }
+    QString selectedProvider() const;
+    QString selectedModel() const;
     bool apiKeyConfigured() const { return api_key_configured_; }
+    QStringList availableProviders() const;
 
     // Expose the model to QML via property setter (settable from C++ side).
     ChatMessageModel* messages() const { return messages_; }
-
-    // For tests only.
-    AssistantEngine& engineForTests() { return *engine_; }
 
 public slots:
     // Command surface for QML.
@@ -114,9 +136,30 @@ public slots:
     void resetConversation();
     void answerConfirmation(bool approved);
 
-    // Settings-side actions. `text` may be empty for removeApiKey-style flows.
-    void saveApiKey(const QString& text);
-    void removeApiKey();
+    // Provider / model selection.
+    void setSelectedProvider(const QString& id);
+    void setSelectedModel(const QString& model);
+
+    // Per-provider secure credential lifecycle.
+    void saveApiKeyFor(const QString& providerId, const QString& text);
+    void removeApiKeyFor(const QString& providerId);
+
+    /// True iff the secret store currently holds an API key for the given
+    /// provider id (e.g. "gemini"). Never returns the key itself.
+    bool apiKeyConfiguredFor(const QString& providerId);
+
+    // Refresh the legacy single-bool apiKeyConfigured indicator. QML should
+    // call this after saveApiKeyFor / removeApiKeyFor to update the UI
+    // (the signals above also do this automatically; the slot is exposed
+    // for code that needs to re-query, e.g. on Settings page open).
+    void refreshApiKeyConfigured();
+
+    // Narrow test-only observation surface. It exposes configuration metadata,
+    // never credential contents.
+    bool engineAvailableForTests() const noexcept { return engine_ != nullptr; }
+    const EngineConfig* engineConfigForTests() const noexcept {
+        return engine_ ? &engine_->config() : nullptr;
+    }
 
 signals:
     void readyChanged(bool ready);
@@ -127,6 +170,8 @@ signals:
     void confirmationPendingChanged();
     void providerNameChanged();
     void modelNameChanged();
+    void selectedProviderChanged();
+    void selectedModelChanged();
     void apiKeyConfiguredChanged();
 
     void userMessageAccepted(const QString& text);
@@ -144,18 +189,21 @@ signals:
 private:
     void drainEvents();
     void handleEvent(const EngineEvent& e);
-    QString activeSecretId() const;
+    void loadSettings();
+    bool saveSettings();
+    void rebuildEngineForCurrentConfig();
+    void deactivateEngine();
+    void emitError(EngineErrorStage stage, const std::string& message);
 
     // EngineBridge owns the engine exclusively.
     std::unique_ptr<AssistantEngine> engine_;
     std::shared_ptr<ISecretStore> secret_store_;
+    std::filesystem::path settings_file_;
+    ProviderFactory provider_factory_;
     ChatMessageModel* messages_{nullptr};
 
-    // Secret ID for the currently active provider. For Slice 3 we always use
-    // Gemini's ARNday secret id because the GUI runs against MockModelProvider
-    // and a real provider is not wired yet. The bridge never logs or echoes
-    // the value, only its presence.
-    QString active_secret_id_;
+    // Persisted configuration. Mirrors settings.json on disk.
+    Settings settings_;
 
     // State mirrored to QML.
     bool ready_{false};
@@ -167,14 +215,15 @@ private:
     QString confirmation_summary_;
     QString confirmation_tool_;
     bool confirmation_changes_state_{false};
-    // The latest pending confirmation token, captured from
+    QString provider_name_;
+    QString model_name_;
+    bool api_key_configured_{false};
+
+    // Holds the latest pending confirmation token captured from
     // ConfirmationRequested and consumed by answerConfirmation. QML never
     // sees this value; we keep it server-side to satisfy Slice 2's
     // ConfirmationGate nonce requirement.
     QString latest_pending_token_;
-    QString provider_name_;
-    QString model_name_;
-    bool api_key_configured_{false};
 
     QTimer drain_timer_;
 };

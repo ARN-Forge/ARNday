@@ -45,6 +45,7 @@ constexpr std::string_view kAppDirName =
 
 std::string secret_id_for(ProviderId provider) {
     switch (provider) {
+    case ProviderId::mock:       return ""; // no secret
     case ProviderId::gemini:     return "arnday/provider/gemini/api-key";
     case ProviderId::deepseek:   return "arnday/provider/deepseek/api-key";
     case ProviderId::openrouter: return "arnday/provider/openrouter/api-key";
@@ -65,6 +66,43 @@ ParsedSecretId try_provider_from_secret_id(std::string_view id) noexcept {
         out.provider = ProviderId::openrouter;
     }
     return out;
+}
+
+std::string_view provider_id_to_string(ProviderId p) noexcept {
+    switch (p) {
+    case ProviderId::mock:       return "mock";
+    case ProviderId::gemini:     return "gemini";
+    case ProviderId::deepseek:   return "deepseek";
+    case ProviderId::openrouter: return "openrouter";
+    }
+    return "mock";
+}
+
+ProviderId provider_id_from_string(std::string_view s) noexcept {
+    if (s == "mock")       return ProviderId::mock;
+    if (s == "gemini")     return ProviderId::gemini;
+    if (s == "deepseek")   return ProviderId::deepseek;
+    if (s == "openrouter") return ProviderId::openrouter;
+    return ProviderId::mock; // safe default — mock works offline
+}
+
+arn::core::ProviderType to_core_provider_type(ProviderId p) noexcept {
+    // We map `mock` to ProviderType::custom on the ARN Core side so that any
+    // future ARN Core code that branches on ProviderType never thinks we are
+    // a built-in network-backed provider. The actual mock implementation is
+    // always supplied via EngineConfig::provider_override, bypassing the
+    // ARN Core factory.
+    switch (p) {
+    case ProviderId::mock:       return arn::core::ProviderType::custom;
+    case ProviderId::gemini:     return arn::core::ProviderType::gemini;
+    case ProviderId::deepseek:   return arn::core::ProviderType::deepseek;
+    case ProviderId::openrouter: return arn::core::ProviderType::openrouter;
+    }
+    return arn::core::ProviderType::custom;
+}
+
+bool provider_requires_api_key(ProviderId p) noexcept {
+    return p != ProviderId::mock;
 }
 
 PlatformServices::PlatformServices() {

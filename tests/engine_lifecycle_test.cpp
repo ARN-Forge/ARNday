@@ -104,12 +104,35 @@ void test_idempotent_shutdown() {
     engine.shutdown();
 }
 
+void test_replacement_engine_has_fresh_event_bus() {
+    auto first = std::make_unique<arnday::AssistantEngine>(arnday::EngineConfig{
+        .provider_override = std::make_shared<arnday::testing::MockModelProvider>()
+    });
+    check(first->start(), "first engine.start()");
+    auto* first_bus = first->events();
+    check(wait_for_kind(*first_bus, arnday::EngineEventKind::Ready, 1s),
+          "first engine Ready");
+    first->shutdown();
+    check(first_bus->closed(), "first engine bus closed on shutdown");
+
+    auto second = std::make_unique<arnday::AssistantEngine>(arnday::EngineConfig{
+        .provider_override = std::make_shared<arnday::testing::MockModelProvider>()
+    });
+    check(second->events() != first_bus, "replacement reused closed EventBus");
+    check(!second->events()->closed(), "replacement EventBus started closed");
+    check(second->start(), "replacement engine.start()");
+    check(wait_for_kind(*second->events(), arnday::EngineEventKind::Ready, 1s),
+          "replacement engine Ready");
+    second->shutdown();
+}
+
 } // namespace arnday_lifecycle_test
 
 int main() {
     try {
         arnday_lifecycle_test::test_basic_prompt();
         arnday_lifecycle_test::test_idempotent_shutdown();
+        arnday_lifecycle_test::test_replacement_engine_has_fresh_event_bus();
         std::cout << "Engine lifecycle tests passed.\n";
         return 0;
     } catch (const std::exception& ex) {

@@ -18,6 +18,7 @@ import ARNday
 
 Item {
     id: root
+    objectName: "chatMessageDelegate"
     property string role: "assistant"
     property string text: ""
     property string state: "complete"

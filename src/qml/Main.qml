@@ -17,6 +17,7 @@ import ARNday
 
 ApplicationWindow {
     id: root
+    objectName: "mainWindow"
     width: 1200
     height: 760
     minimumWidth: 880
@@ -47,9 +48,6 @@ ApplicationWindow {
         function onApiKeyConfiguredChanged() { settingsPage.refresh() }
     }
 
-    ChatPage    { id: chatPage;     visible: root.currentPage === "chat" }
-    SettingsPage{ id: settingsPage; visible: root.currentPage === "settings" }
-
     // Sidebar lives across pages.
     Sidebar {
         id: sidebar
@@ -70,14 +68,30 @@ ApplicationWindow {
     // visibility so transitions are cheap.
     Rectangle {
         id: mainArea
+        objectName: "mainArea"
         anchors.left: sidebar.right
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: statusBar.top
         color: "#0F1115"
 
+        ChatPage {
+            id: chatPage
+            objectName: "chatPage"
+            anchors.fill: parent
+            visible: root.currentPage === "chat"
+        }
+
+        SettingsPage {
+            id: settingsPage
+            objectName: "settingsPage"
+            anchors.fill: parent
+            visible: root.currentPage === "settings"
+        }
+
         // Subtle separator between sidebar and content.
         Rectangle {
+            z: 1
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom

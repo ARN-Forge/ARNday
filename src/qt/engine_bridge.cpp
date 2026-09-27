@@ -8,79 +8,182 @@
 #include <utility>
 #include <vector>
 
+#include <QByteArray>
+
+#include "arnday/provider_kind.hpp"
+
 namespace arnday {
 
-namespace {
+EngineBridge::EngineBridge(QObject* parent)
+    : EngineBridge({}, PlatformServices{}.settings_file(), {}, parent) {}
 
-// Mock script used when the GUI is launched without a real provider.
-// Kept in an anonymous namespace so it cannot be referenced from elsewhere.
-testing::MockConfig build_gui_mock_config() {
-    testing::MockConfig cfg;
-    cfg.provider_name = "MockProvider";
-    cfg.model_list    = {"mock-chat", "mock-note"};
-    cfg.preferred     = "mock-chat";
-    cfg.script = {
-        // Default reply for ordinary prompts.
-        testing::MockTurnStep{
-            testing::MockTurnStep::Kind::ReplyText,
-            "Hello from the offline mock provider. Try asking me to remember something."
-        }
-    };
-    return cfg;
-}
-
-} // namespace
-
-EngineBridge::EngineBridge(QObject* parent) : QObject(parent) {
+EngineBridge::EngineBridge(std::shared_ptr<ISecretStore> secretStore,
+                           std::filesystem::path settingsFile,
+                           ProviderFactory providerFactory,
+                           QObject* parent)
+    : QObject(parent),
+      secret_store_(std::move(secretStore)),
+      settings_file_(std::move(settingsFile)),
+      provider_factory_(std::move(providerFactory)) {
     messages_ = new ChatMessageModel(this);
 
-    drain_timer_.setInterval(50); // ~20 fps drain; low CPU, low latency.
+    drain_timer_.setInterval(50); // ~20 fps drain
     drain_timer_.setSingleShot(false);
     connect(&drain_timer_, &QTimer::timeout, this, &EngineBridge::drainEvents);
-
-    // Slice 3 GUI always uses Gemini's ARNday secret id as the active secret
-    // reference for the "API key configured?" indicator. We do NOT load any
-    // secret material into the GUI; we only call has_secret() to know
-    // whether the user has previously stored one. The mock provider makes the
-    // engine never actually consult this id.
-    active_secret_id_ = QString::fromStdString(secret_id_for(ProviderId::gemini));
 }
 
 EngineBridge::~EngineBridge() {
     shutdownEngine();
 }
 
-bool EngineBridge::startWithMockProvider() {
-    if (engine_) return true; // idempotent
+// ---------------------------------------------------------------------------
+// Settings helpers
+// ---------------------------------------------------------------------------
+void EngineBridge::loadSettings() {
+    std::string err;
+    settings_ = Settings::load(settings_file_, &err);
+    if (!err.empty()) {
+        emitError(EngineErrorStage::Other,
+                  std::string("Settings load failed: ") + err);
+    }
+    const ProviderId parsed = provider_id_from_string(settings_.selected_provider);
+    settings_.selected_provider = provider_id_to_string(parsed);
+    if (settings_.migrated_from_legacy) {
+        settings_.migrated_from_legacy = false;
+        saveSettings();
+    }
+}
 
-    EngineConfig cfg;
-    cfg.provider_override = std::make_shared<testing::MockModelProvider>(
-        build_gui_mock_config());
-
-    engine_ = std::make_unique<AssistantEngine>(std::move(cfg));
-    if (!engine_->start()) {
-        engine_.reset();
-        last_error_ = QStringLiteral("Failed to start engine worker thread.");
-        emit lastErrorChanged();
+bool EngineBridge::saveSettings() {
+    if (settings_file_.empty()) {
         return false;
     }
+    std::string err;
+    const bool ok = arnday::save(settings_, settings_file_, &err);
+    if (!ok) {
+        emitError(EngineErrorStage::Other,
+                  std::string("Settings save failed: ") + err);
+    }
+    return ok;
+}
 
+QString EngineBridge::selectedProvider() const {
+    return QString::fromStdString(settings_.selected_provider);
+}
+
+QString EngineBridge::selectedModel() const {
+    return QString::fromStdString(settings_.selected_model);
+}
+
+QStringList EngineBridge::availableProviders() const {
+    QStringList out;
+    for (auto p : selectable_providers()) {
+        out << QString::fromStdString(std::string{provider_id_to_string(p)});
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
+bool EngineBridge::startWithConfiguredProvider() {
+    if (engine_) return true;
+
+    loadSettings();
     drain_timer_.start();
+    rebuildEngineForCurrentConfig();
+    // An incomplete production configuration is a valid GUI state: Settings
+    // must remain available so the user can add the missing credential.
     return true;
 }
 
-void EngineBridge::shutdownEngine() {
-    if (!engine_) return;
-    drain_timer_.stop();
-    engine_->shutdown();
-    engine_.reset();
+void EngineBridge::rebuildEngineForCurrentConfig() {
+    // Replacement is intentionally explicit. AssistantEngine shutdown closes
+    // its EventBus permanently, so provider/model changes receive a new engine,
+    // worker, AgentSession, provider, and EventBus.
+    deactivateEngine();
 
-    ready_ = false;
-    busy_ = false;
-    emit readyChanged(ready_);
-    emit busyChanged(busy_);
+    const ProviderId pid = provider_id_from_string(settings_.selected_provider);
+
+    EngineConfig cfg;
+    cfg.provider_id       = pid;
+    cfg.core_provider_type = to_core_provider_type(pid);
+    cfg.secret_id          = secret_id_for(pid);
+    cfg.model_id           = settings_.selected_model;
+
+    // Lazy-create the secret store. (Slice 1 already wires this; we re-use
+    // the same factory so we never accidentally invent a second credential
+    // store.)
+    if (!secret_store_) {
+        secret_store_ = make_platform_secret_store();
+    }
+
+    if (pid == ProviderId::mock) {
+        cfg.provider_override = provider_factory_
+            ? provider_factory_(pid) : produce_mock_provider();
+    } else {
+        if (!secret_store_) {
+            emitError(EngineErrorStage::ProviderConfiguration,
+                      "No secure secret-store backend is available on this platform.");
+            return;
+        }
+        if (!secret_store_->has_secret(cfg.secret_id)) {
+            emitError(EngineErrorStage::ProviderConfiguration,
+                      std::string("No API key stored for provider '")
+                      + std::string{provider_id_to_string(pid)}
+                      + "'. Open Settings to add one.");
+            refreshApiKeyConfigured();
+            return;
+        }
+        cfg.secret_store = secret_store_;
+        if (provider_factory_) {
+            cfg.provider_override = provider_factory_(pid);
+        }
+    }
+
+    last_error_.clear();
+    emit lastErrorChanged();
+    engine_ = std::make_unique<AssistantEngine>(std::move(cfg));
+    if (!engine_->start()) {
+        engine_.reset();
+        emitError(EngineErrorStage::ProviderConfiguration,
+                  "Failed to start engine worker thread.");
+        return;
+    }
+    refreshApiKeyConfigured();
 }
 
+void EngineBridge::deactivateEngine() {
+    if (engine_) {
+        engine_->shutdown();
+        engine_.reset();
+    }
+    const bool was_ready = ready_;
+    const bool was_busy = busy_;
+    ready_ = false;
+    busy_ = false;
+    provider_name_.clear();
+    model_name_.clear();
+    confirmation_pending_ = false;
+    confirmation_summary_.clear();
+    confirmation_tool_.clear();
+    confirmation_changes_state_ = false;
+    latest_pending_token_.clear();
+    if (was_ready) emit readyChanged(false);
+    if (was_busy) emit busyChanged(false);
+    emit providerNameChanged();
+    emit modelNameChanged();
+    emit confirmationPendingChanged();
+}
+
+void EngineBridge::shutdownEngine() {
+    drain_timer_.stop();
+    deactivateEngine();
+}
+
+// ---------------------------------------------------------------------------
+// Drainer
+// ---------------------------------------------------------------------------
 void EngineBridge::drainEvents() {
     if (!engine_) return;
     std::vector<EngineEvent> batch;
@@ -172,7 +275,6 @@ void EngineBridge::handleEvent(const EngineEvent& e) {
     case EngineEventKind::Done: {
         busy_ = false;
         if (!e.was_cancelled && e.ok) {
-            // Done message text replaces current_assistant_text_ for clarity.
             current_assistant_text_ = QString::fromStdString(e.text);
             emit currentAssistantTextChanged();
         }
@@ -184,8 +286,9 @@ void EngineBridge::handleEvent(const EngineEvent& e) {
     }
 }
 
-// ---------- command surface ----------------------------------------------------
-
+// ---------------------------------------------------------------------------
+// Command surface
+// ---------------------------------------------------------------------------
 void EngineBridge::sendPrompt(const QString& text) {
     if (!engine_ || !ready_) {
         last_error_ = QStringLiteral("Engine is not ready yet.");
@@ -193,10 +296,7 @@ void EngineBridge::sendPrompt(const QString& text) {
         return;
     }
     const std::string trimmed = text.toStdString();
-    if (trimmed.find_first_not_of(" \t\r\n") == std::string::npos) {
-        // Empty / whitespace-only: ignore.
-        return;
-    }
+    if (trimmed.find_first_not_of(" \t\r\n") == std::string::npos) return;
     if (busy_) {
         last_error_ = QStringLiteral("A response is already in progress; "
                                      "use Cancel first.");
@@ -240,25 +340,7 @@ void EngineBridge::resetConversation() {
 
 void EngineBridge::answerConfirmation(bool approved) {
     if (!engine_ || !confirmation_pending_) return;
-    // The pending token is tracked on the C++ side through the gate; we
-    // forward the answer via the engine's submit_answer_confirmation which
-    // already handles the cross-thread answer path (see Slice 2).
-    // We deliberately do NOT keep the token on the QML side. The bridge
-    // tracks only the bool "pending" state and re-asks the engine to
-    // resolve. The engine uses the latest pending token internally.
-    //
-    // For Slice 3 we instead forward the latest pending token by recording
-    // it at the moment of request and replaying on answer. To stay
-    // deterministic we expose the token indirectly via a private field —
-    // but since the engine's stale-token guard will reject mismatched
-    // tokens anyway, the simplest correct path is to just call
-    // answer_confirmation with the LATEST token we observed.
-
-    if (latest_pending_token_.isEmpty()) {
-        // Should not happen if confirmation_pending_ is true, but guard
-        // defensively.
-        return;
-    }
+    if (latest_pending_token_.isEmpty()) return;
     engine_->submit_answer_confirmation(latest_pending_token_.toStdString(),
                                        approved);
     confirmation_pending_ = false;
@@ -270,47 +352,86 @@ void EngineBridge::answerConfirmation(bool approved) {
     emit confirmationResolved();
 }
 
-QString EngineBridge::activeSecretId() const {
-    return active_secret_id_;
-}
-
-void EngineBridge::refreshApiKeyConfigured() {
-    if (!secret_store_) {
-        api_key_configured_ = false;
-    } else {
-        api_key_configured_ = secret_store_->has_secret(active_secret_id_.toStdString());
+// ---------------------------------------------------------------------------
+// Provider / model / key
+// ---------------------------------------------------------------------------
+void EngineBridge::setSelectedProvider(const QString& id) {
+    const ProviderId pid = provider_id_from_string(id.toStdString());
+    if (provider_id_to_string(pid) != id.toStdString()) {
+        emitError(EngineErrorStage::Other, "Unknown provider id: " + id.toStdString());
+        return;
     }
-    emit apiKeyConfiguredChanged();
+    if (settings_.selected_provider == provider_id_to_string(pid)) {
+        return; // no-op
+    }
+    settings_.selected_provider = provider_id_to_string(pid);
+    settings_.selected_model.clear();
+    settings_.active_secret_id = provider_requires_api_key(pid)
+        && secret_store_ && secret_store_->has_secret(secret_id_for(pid))
+        ? secret_id_for(pid) : std::string{};
+    saveSettings();
+    emit selectedProviderChanged();
+    emit selectedModelChanged();
+    rebuildEngineForCurrentConfig();
 }
 
-void EngineBridge::saveApiKey(const QString& text) {
+void EngineBridge::setSelectedModel(const QString& model) {
+    settings_.selected_model = model.toStdString();
+    saveSettings();
+    emit selectedModelChanged();
+    rebuildEngineForCurrentConfig();
+}
+
+void EngineBridge::saveApiKeyFor(const QString& providerId, const QString& text) {
+    if (text.isEmpty()) return;
+    const ProviderId pid = provider_id_from_string(providerId.toStdString());
+    if (provider_id_to_string(pid) != providerId.toStdString()) {
+        emitError(EngineErrorStage::Other, "Unknown provider id.");
+        return;
+    }
+    if (pid == ProviderId::mock) {
+        emitError(EngineErrorStage::Other,
+                  "The mock provider does not require an API key.");
+        return;
+    }
     if (!secret_store_) {
         secret_store_ = make_platform_secret_store();
     }
     if (!secret_store_) {
-        last_error_ = QStringLiteral("No secure secret store is available on "
-                                     "this platform.");
-        emit lastErrorChanged();
+        emitError(EngineErrorStage::Other,
+                  "No secure secret-store backend is available on this platform.");
         return;
     }
-    std::string value = text.toStdString();
-    const auto status = secret_store_->store_secret(
-        active_secret_id_.toStdString(), value);
-    // Scrub local copy immediately. The string inside the backend's DPAPI
-    // envelope is its own concern; we never log it, never echo it, never
-    // return it to QML.
+    QByteArray utf8 = text.toUtf8();
+    std::string value(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+    const auto status = secret_store_->store_secret(secret_id_for(pid), value);
     clear_secret_value(value);
+    utf8.fill('\0');
+    utf8.clear();
     if (status != SecretStoreStatus::Ok) {
-        last_error_ = QStringLiteral("Failed to store API key: %1")
-            .arg(QString::fromStdString(secret_store_->last_error()));
-        emit lastErrorChanged();
+        emitError(EngineErrorStage::Other,
+                  std::string("Failed to store API key: ")
+                  + secret_store_->last_error());
         return;
     }
+    settings_.active_secret_id = secret_id_for(pid);
+    saveSettings();
     refreshApiKeyConfigured();
     emit apiKeySaved();
+
+    // If the user is configuring the currently-active provider, rebuild so
+    // the engine picks up the new key immediately.
+    if (settings_.selected_provider == provider_id_to_string(pid)) {
+        rebuildEngineForCurrentConfig();
+    }
 }
 
-void EngineBridge::removeApiKey() {
+void EngineBridge::removeApiKeyFor(const QString& providerId) {
+    const ProviderId pid = provider_id_from_string(providerId.toStdString());
+    if (provider_id_to_string(pid) != providerId.toStdString()
+        || pid == ProviderId::mock) {
+        return;
+    }
     if (!secret_store_) {
         secret_store_ = make_platform_secret_store();
     }
@@ -318,15 +439,63 @@ void EngineBridge::removeApiKey() {
         refreshApiKeyConfigured();
         return;
     }
-    const auto status = secret_store_->delete_secret(active_secret_id_.toStdString());
+    const auto status = secret_store_->delete_secret(secret_id_for(pid));
     if (status != SecretStoreStatus::Ok) {
-        last_error_ = QStringLiteral("Failed to remove API key: %1")
-            .arg(QString::fromStdString(secret_store_->last_error()));
-        emit lastErrorChanged();
+        emitError(EngineErrorStage::Other,
+                  std::string("Failed to remove API key: ")
+                  + secret_store_->last_error());
         return;
+    }
+    if (settings_.active_secret_id == secret_id_for(pid)) {
+        settings_.active_secret_id.clear();
+        saveSettings();
     }
     refreshApiKeyConfigured();
     emit apiKeyRemoved();
+
+    // If the user is removing the key for the currently-active provider, the
+    // engine must be rebuilt — the next rebuildEngineForCurrentConfig() will
+    // see the missing key and emit a ProviderConfiguration Error.
+    if (settings_.selected_provider == provider_id_to_string(pid)) {
+        rebuildEngineForCurrentConfig();
+    }
+}
+
+void EngineBridge::refreshApiKeyConfigured() {
+    const ProviderId pid = provider_id_from_string(settings_.selected_provider);
+    if (pid == ProviderId::mock) {
+        // Mock requires no key. We still expose apiKeyConfigured=true so
+        // the UI can show "configured (mock)".
+        api_key_configured_ = true;
+    } else if (secret_store_) {
+        api_key_configured_ = secret_store_->has_secret(secret_id_for(pid));
+    } else {
+        api_key_configured_ = false;
+    }
+    emit apiKeyConfiguredChanged();
+}
+
+bool EngineBridge::apiKeyConfiguredFor(const QString& providerId) {
+    const ProviderId pid = provider_id_from_string(providerId.toStdString());
+    if (pid == ProviderId::mock) return true;
+    if (!secret_store_) secret_store_ = make_platform_secret_store();
+    if (!secret_store_) return false;
+    return secret_store_->has_secret(secret_id_for(pid));
+}
+
+// ---------------------------------------------------------------------------
+// Misc
+// ---------------------------------------------------------------------------
+void EngineBridge::emitError(EngineErrorStage stage, const std::string& message) {
+    // Translate to a QML-facing Error event by pushing to the message bus,
+    // mirroring the worker thread's error path so QML reacts identically.
+    // The EngineBridge is GUI-thread; we go straight to the model + signals
+    // so QML sees the message even when the engine isn't running.
+    EngineEvent ev;
+    ev.kind = EngineEventKind::Error;
+    ev.error_stage = stage;
+    ev.text = message;
+    handleEvent(ev);
 }
 
 } // namespace arnday

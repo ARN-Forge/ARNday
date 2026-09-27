@@ -178,7 +178,7 @@ int main() try {
     };
 
     arnday::EngineConfig cfg;
-    cfg.provider_id        = arnday::ProviderId::gemini;     // not consulted
+    cfg.provider_id        = arnday::ProviderId::mock;
     cfg.core_provider_type = arn::core::ProviderType::custom; // not used
     cfg.provider_override  = std::make_shared<arnday::testing::MockModelProvider>(mock);
 

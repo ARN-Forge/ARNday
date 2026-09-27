@@ -57,14 +57,14 @@ constexpr const char* kCanary = "CANARY-DUMMY-MUST-NEVER-APPEAR-IN-DISK-FILE";
 int main() {
     try {
         // -----------------------------------------------------------------
-        // 1. defaults() returns a versioned, empty Settings.
+        // 1. defaults() returns a versioned, mock-defaulted Settings.
         // -----------------------------------------------------------------
         {
             auto s = arnday::Settings::defaults();
-            check(s.version == 1, "default version is 1");
-            check(s.provider.empty(), "default provider is empty");
-            check(s.model.empty(), "default model is empty");
-            check(s.secret_id.empty(), "default secret_id is empty");
+            check(s.version == 2, "default version is 2 (Slice 4 schema)");
+            check(s.selected_provider == "mock", "default provider is mock");
+            check(s.selected_model.empty(), "default model is empty");
+            check(s.active_secret_id.empty(), "default active_secret_id is empty");
             check(s.ui.theme == arnday::SettingsTheme::system,
                   "default theme is system");
         }
@@ -78,7 +78,7 @@ int main() {
             std::string err;
             auto s = arnday::Settings::load(nonexistent, &err);
             check(err.empty(), "no error when file is missing");
-            check(s.version == 1, "load(missing) returns defaults");
+            check(s.version == 2, "load(missing) returns defaults (Slice 4 schema)");
             fs::remove_all(dir);
         }
 
@@ -90,10 +90,10 @@ int main() {
             const fs::path file = dir / "settings.json";
 
             arnday::Settings s = arnday::Settings::defaults();
-            s.provider  = "gemini";
-            s.model     = "gemini-2.0-flash";
-            s.secret_id = "arnday/provider/gemini/api-key";
-            s.ui.theme  = arnday::SettingsTheme::dark;
+            s.selected_provider = "gemini";
+            s.selected_model    = "gemini-2.0-flash";
+            s.active_secret_id  = "arnday/provider/gemini/api-key";
+            s.ui.theme          = arnday::SettingsTheme::dark;
 
             std::string err;
             check(arnday::save(s, file, &err), "save() succeeded");
@@ -102,17 +102,56 @@ int main() {
             std::string load_err;
             auto loaded = arnday::Settings::load(file, &load_err);
             check(load_err.empty(), "load() reported no error");
-            check(loaded.version   == 1, "version round-tripped");
-            check(loaded.provider  == s.provider,  "provider round-tripped");
-            check(loaded.model     == s.model,     "model round-tripped");
-            check(loaded.secret_id == s.secret_id, "secret_id round-tripped");
-            check(loaded.ui.theme  == s.ui.theme,  "theme round-tripped");
+            check(loaded.version          == 2, "version round-tripped");
+            check(loaded.selected_provider == s.selected_provider, "selected_provider round-tripped");
+            check(loaded.selected_model    == s.selected_model,    "selected_model round-tripped");
+            check(loaded.active_secret_id  == s.active_secret_id, "active_secret_id round-tripped");
+            check(loaded.ui.theme          == s.ui.theme,          "theme round-tripped");
 
             fs::remove_all(dir);
         }
 
         // -----------------------------------------------------------------
-        // 4. Plaintext api_key MUST NEVER appear in saved settings.json,
+        // 4. Legacy v1 fields migrate based on field presence. An explicit
+        //    v2 Mock selection remains Mock and is never overwritten by a
+        //    stale legacy field.
+        // -----------------------------------------------------------------
+        {
+            const fs::path dir = make_unique_temp_dir("migration");
+            const fs::path legacy = dir / "legacy.json";
+            {
+                std::ofstream out(legacy, std::ios::binary);
+                out << R"({"version":1,"provider":"deepseek","model":"deepseek-chat","secret_id":"arnday/provider/deepseek/api-key"})";
+            }
+            std::string err;
+            const auto migrated = arnday::Settings::load(legacy, &err);
+            check(err.empty(), "legacy settings migrated without error");
+            check(migrated.version == 2, "legacy settings migrated to v2");
+            check(migrated.selected_provider == "deepseek", "legacy provider migrated");
+            check(migrated.selected_model == "deepseek-chat", "legacy model migrated");
+            check(migrated.active_secret_id == "arnday/provider/deepseek/api-key",
+                  "legacy secret reference migrated");
+            check(migrated.migrated_from_legacy, "legacy migration was marked for rewrite");
+            check(arnday::save(migrated, legacy, &err), "migrated settings rewrite succeeded");
+            const auto rewritten = arnday::Settings::load(legacy, &err);
+            check(!rewritten.migrated_from_legacy, "rewritten v2 settings do not re-migrate");
+            check(rewritten.selected_provider == "deepseek", "rewritten provider preserved");
+
+            const fs::path explicit_mock = dir / "explicit-mock.json";
+            {
+                std::ofstream out(explicit_mock, std::ios::binary);
+                out << R"({"version":2,"selected_provider":"mock","selected_model":"mock-default","provider":"gemini"})";
+            }
+            const auto current = arnday::Settings::load(explicit_mock, &err);
+            check(err.empty(), "explicit mock settings loaded without error");
+            check(current.selected_provider == "mock", "explicit Mock selection preserved");
+            check(current.selected_model == "mock-default", "explicit Mock model preserved");
+            check(!current.migrated_from_legacy, "explicit v2 Mock was not migrated");
+            fs::remove_all(dir);
+        }
+
+        // -----------------------------------------------------------------
+        // 5. Plaintext api_key MUST NEVER appear in saved settings.json,
         //    and a load() of a hand-edited settings.json containing
         //    api_key MUST scrub it on read.
         // -----------------------------------------------------------------
@@ -159,7 +198,7 @@ int main() {
         }
 
         // -----------------------------------------------------------------
-        // 5. Invalid JSON is reported as an error and yields defaults.
+        // 6. Invalid JSON is reported as an error and yields defaults.
         // -----------------------------------------------------------------
         {
             const fs::path dir = make_unique_temp_dir("invalid");
@@ -171,24 +210,28 @@ int main() {
             std::string err;
             auto s = arnday::Settings::load(file, &err);
             check(!err.empty(), "invalid JSON reports an error");
-            check(s.version == 1, "invalid JSON yields defaults");
+            check(s.version == 2, "invalid JSON yields defaults (Slice 4 schema)");
             fs::remove_all(dir);
         }
 
         // -----------------------------------------------------------------
-        // 6. Atomic write: if the destination does not exist, the temp
-        //    file ends up at the destination after rename.
+        // 7. Atomic replacement works both for a new destination and when
+        //    replacing an existing settings file.
         // -----------------------------------------------------------------
         {
             const fs::path dir = make_unique_temp_dir("atomic");
             const fs::path file = dir / "settings.json";
             arnday::Settings s = arnday::Settings::defaults();
-            s.provider = "openrouter";
+            s.selected_provider = "openrouter";
             std::string err;
             check(arnday::save(s, file, &err), "atomic save succeeded");
             check(fs::exists(file), "settings.json exists after save");
             check(!fs::exists(file.string() + ".tmp"),
                   "no leftover .tmp after successful save");
+            s.selected_provider = "gemini";
+            check(arnday::save(s, file, &err), "atomic replacement succeeded");
+            const auto replaced = arnday::Settings::load(file, &err);
+            check(replaced.selected_provider == "gemini", "replacement persisted new value");
             fs::remove_all(dir);
         }
 
