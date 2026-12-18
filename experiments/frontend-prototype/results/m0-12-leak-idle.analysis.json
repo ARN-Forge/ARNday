@@ -1,0 +1,74 @@
+{
+  "name": "m0-12-leak-idle",
+  "durationS": 1196.3,
+  "visible": {
+    "samples": 219,
+    "cpuMachinePct": 2.17,
+    "cpuOneCorePct": 17.4,
+    "gpu3dPct": 4.3,
+    "privateMB": 175.2
+  },
+  "hidden": null,
+  "hiddenIntervals": 0,
+  "perState": {
+    "idle": {
+      "windows": 1144,
+      "fps": 20.0,
+      "fpsMin": 20.0,
+      "p95Ms": 50.26,
+      "maxMs": 56.3,
+      "latePct": 0.0,
+      "targetFps": [
+        20
+      ]
+    }
+  },
+  "perSchedule": {
+    "capped": {
+      "windows": 1144,
+      "fps": 20.0,
+      "fpsMin": 20.0,
+      "p95Ms": 50.26,
+      "maxMs": 56.3,
+      "latePct": 0.0,
+      "targetFps": [
+        20
+      ]
+    }
+  },
+  "resumes": [],
+  "memory": {
+    "privateFirstMB": 167.1,
+    "privateLastMB": 182.2,
+    "privateMaxMB": 182.2,
+    "slopeMBperMinAll": 0.8626,
+    "slopeMBperMinAfter10min": 0.3493,
+    "jsHeapMinMB": 0.7,
+    "jsHeapMaxMB": 2.1,
+    "jsHeapLastMB": 1.7,
+    "kindsFirst": "browser=38.8;crashpad-handler=3.5;gpu-process=66.8;host=3.4;network=12.5;renderer=34.4;utility=7.6",
+    "kindsLast": "browser=40;crashpad-handler=3;gpu-process=69;host=3.6;network=11.8;renderer=47.2;utility=7.6",
+    "slopeMBperMinByKindAfter10min": {
+      "browser": -0.116,
+      "crashpad-handler": -0.0062,
+      "gpu-process": -0.0128,
+      "host": -0.0062,
+      "network": -0.0021,
+      "renderer": 0.5045,
+      "utility": -0.0098
+    }
+  },
+  "tierChanges": [],
+  "protocol": {
+    "accepted": 1199,
+    "rejected": 0,
+    "lastRejectedType": ""
+  },
+  "lastState": "idle",
+  "rttMs": {
+    "count": 1197,
+    "median": 0.96,
+    "p99": 7.62,
+    "max": 16.4
+  }
+}

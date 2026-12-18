@@ -1,0 +1,87 @@
+{
+  "name": "m0-10-adaptive-recovery",
+  "durationS": 149.0,
+  "visible": {
+    "samples": 99,
+    "cpuMachinePct": 3.6,
+    "cpuOneCorePct": 28.8,
+    "gpu3dPct": 28.4,
+    "privateMB": 169.3
+  },
+  "hidden": null,
+  "hiddenIntervals": 0,
+  "perState": {
+    "speaking": {
+      "windows": 139,
+      "fps": 58.43,
+      "fpsMin": 25.2,
+      "p95Ms": 19.09,
+      "maxMs": 100,
+      "latePct": 2.642,
+      "targetFps": [
+        60
+      ]
+    }
+  },
+  "perSchedule": {
+    "continuous": {
+      "windows": 139,
+      "fps": 58.43,
+      "fpsMin": 25.2,
+      "p95Ms": 19.09,
+      "maxMs": 100,
+      "latePct": 2.642,
+      "targetFps": [
+        60
+      ]
+    }
+  },
+  "resumes": [],
+  "memory": {
+    "privateFirstMB": 163.9,
+    "privateLastMB": 168.7,
+    "privateMaxMB": 174.4,
+    "slopeMBperMinAll": 1.5684,
+    "slopeMBperMinAfter10min": null,
+    "jsHeapMinMB": 0.9,
+    "jsHeapMaxMB": 2.1,
+    "jsHeapLastMB": 2.1,
+    "kindsFirst": "browser=37.8;crashpad-handler=2.6;gpu-process=68.5;host=3.4;network=12;renderer=32.2;utility=7.4",
+    "kindsLast": "browser=36.2;crashpad-handler=3.1;gpu-process=71.1;host=3.3;network=11.4;renderer=36.3;utility=7.3",
+    "slopeMBperMinByKindAfter10min": {}
+  },
+  "tierChanges": [
+    [
+      15.5,
+      "medium",
+      "down"
+    ],
+    [
+      19.5,
+      "low",
+      "down"
+    ],
+    [
+      41.6,
+      "medium",
+      "up"
+    ],
+    [
+      63.7,
+      "high",
+      "up"
+    ]
+  ],
+  "protocol": {
+    "accepted": 7561,
+    "rejected": 0,
+    "lastRejectedType": ""
+  },
+  "lastState": "speaking",
+  "rttMs": {
+    "count": 148,
+    "median": 0.63,
+    "p99": 5.38,
+    "max": 39.42
+  }
+}

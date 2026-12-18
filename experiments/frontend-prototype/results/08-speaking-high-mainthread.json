@@ -1,0 +1,64 @@
+﻿{
+    "name":  "08-speaking-high-mainthread",
+    "seconds":  60,
+    "script":  "speaking",
+    "query":  "ui=min\u0026quality=high\u0026mode=main",
+    "page":  "index.html",
+    "samples":  46,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  364.99,
+                         "max":  368.9
+                     },
+    "privateMB":  {
+                      "last":  159.8,
+                      "first":  169.7,
+                      "max":  169.7,
+                      "avg":  160.53
+                  },
+    "privateByKindLast":  "browser=37.6;crashpad-handler=3.5;gpu-process=67.5;host=3.5;network=11.7;renderer=28.6;utility=7.4",
+    "cpuMachinePct":  {
+                          "avg":  5.27,
+                          "max":  7.16
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  42.14,
+                          "max":  57.2
+                      },
+    "gpu3dPct":  {
+                     "avg":  20.81,
+                     "max":  21.2
+                 },
+    "fps":  {
+                "avg":  60,
+                "min":  60
+            },
+    "drawnPerSecond":  60.42,
+    "frameP50Ms":  16.69,
+    "frameP95Ms":  16.87,
+    "frameP99Ms":  16.93,
+    "frameMaxMs":  17.8,
+    "longFramePct":  0,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.5,
+                     "first":  2.2
+                 },
+    "rttMs":  {
+                  "max":  3.25,
+                  "count":  57,
+                  "avg":  0.93
+              },
+    "milestonesMs":  {
+                         "exit":  60131,
+                         "navigation-completed":  2641,
+                         "controller-ready":  533,
+                         "window-shown":  89,
+                         "navigate":  535,
+                         "first-frame":  2636,
+                         "environment-ready":  113,
+                         "main-entered":  39
+                     }
+}

@@ -1,0 +1,57 @@
+﻿{
+    "name":  "13-edge-app-speaking",
+    "seconds":  60,
+    "script":  "none",
+    "query":  "x=0",
+    "page":  "index.html",
+    "samples":  42,
+    "warmupSeconds":  8,
+    "processes":  15,
+    "workingSetMB":  {
+                         "avg":  651.35,
+                         "max":  837.7
+                     },
+    "privateMB":  {
+                      "last":  269,
+                      "first":  429.4,
+                      "max":  429.4,
+                      "avg":  323.32
+                  },
+    "privateByKindLast":  "host=269",
+    "cpuMachinePct":  {
+                          "avg":  7.34,
+                          "max":  16.1
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  58.7,
+                          "max":  128.8
+                      },
+    "gpu3dPct":  {
+                     "avg":  23.09,
+                     "max":  23.9
+                 },
+    "fps":  {
+                "avg":  0,
+                "min":  null
+            },
+    "drawnPerSecond":  0,
+    "frameP50Ms":  0,
+    "frameP95Ms":  0,
+    "frameP99Ms":  0,
+    "frameMaxMs":  0,
+    "longFramePct":  0,
+    "tiers":  "",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  null,
+                     "first":  null
+                 },
+    "rttMs":  {
+                  "max":  null,
+                  "count":  0,
+                  "avg":  null
+              },
+    "milestonesMs":  {
+
+                     }
+}

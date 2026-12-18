@@ -1,0 +1,64 @@
+﻿{
+    "name":  "01-baseline-blank",
+    "seconds":  45,
+    "script":  "none",
+    "query":  "x=0",
+    "page":  "blank.html",
+    "samples":  35,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  334.21,
+                         "max":  341.7
+                     },
+    "privateMB":  {
+                      "last":  144.6,
+                      "first":  142.5,
+                      "max":  144.6,
+                      "avg":  143.3
+                  },
+    "privateByKindLast":  "browser=37.9;crashpad-handler=3.6;gpu-process=57.6;host=3.7;network=12;renderer=21.2;utility=8.6",
+    "cpuMachinePct":  {
+                          "avg":  0.21,
+                          "max":  0.94
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  1.71,
+                          "max":  7.6
+                      },
+    "gpu3dPct":  {
+                     "avg":  0,
+                     "max":  0
+                 },
+    "fps":  {
+                "avg":  0,
+                "min":  null
+            },
+    "drawnPerSecond":  0,
+    "frameP50Ms":  0,
+    "frameP95Ms":  0,
+    "frameP99Ms":  0,
+    "frameMaxMs":  0,
+    "longFramePct":  0,
+    "tiers":  "",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  null,
+                     "first":  null
+                 },
+    "rttMs":  {
+                  "max":  null,
+                  "count":  0,
+                  "avg":  null
+              },
+    "milestonesMs":  {
+                         "exit":  45130,
+                         "navigation-completed":  2777,
+                         "controller-ready":  732,
+                         "window-shown":  78,
+                         "navigate":  734,
+                         "first-frame":  2777,
+                         "environment-ready":  94,
+                         "main-entered":  31
+                     }
+}

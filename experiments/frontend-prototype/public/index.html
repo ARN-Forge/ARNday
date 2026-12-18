@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+<title>ARNday Orb Prototype</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="layout">
+  <section class="stage-wrap">
+    <div id="orb-stage" class="orb-stage" aria-label="ARNday orb"></div>
+    <div class="state-line">state: <span id="state-label">idle</span></div>
+  </section>
+
+  <section class="panel">
+    <h1>ARNday orb · prototype</h1>
+    <div class="row">
+      <button id="btn-idle" class="active">Idle</button>
+      <button id="btn-listening">Listening</button>
+      <button id="btn-thinking">Thinking</button>
+      <button id="btn-speaking">Speaking</button>
+      <button id="btn-interrupted">Interrupt</button>
+    </div>
+    <div class="row">
+      <button id="btn-demo">Auto demo</button>
+      <button id="btn-jank" title="Blocks the main thread 150 ms every second">Main-thread jank</button>
+    </div>
+    <div class="row">
+      <label>Mode
+        <select id="mode">
+          <option value="worker">worker (OffscreenCanvas)</option>
+          <option value="main">main thread</option>
+          <option value="css">CSS fallback</option>
+        </select>
+      </label>
+      <label>Quality
+        <select id="quality">
+          <option value="auto">auto</option>
+          <option value="high">high</option>
+          <option value="medium">medium</option>
+          <option value="low">low</option>
+        </select>
+      </label>
+      <label>Idle cap
+        <select id="idlecap">
+          <option value="20">20 fps</option>
+          <option value="30">30 fps</option>
+          <option value="15">15 fps</option>
+          <option value="60">off (60)</option>
+        </select>
+      </label>
+      <label>Motion
+        <select id="motion">
+          <option value="system">system</option>
+          <option value="full">full</option>
+          <option value="reduced">reduced</option>
+          <option value="off">off (still)</option>
+        </select>
+      </label>
+    </div>
+    <pre id="stats" class="stats">starting…</pre>
+  </section>
+</main>
+<script src="main.js"></script>
+</body>
+</html>

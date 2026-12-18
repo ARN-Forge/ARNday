@@ -9,6 +9,7 @@
 namespace arnday {
 
 void EventBus::push(EngineEvent ev) {
+    std::function<void()> listener;
     {
         std::lock_guard lock(m_);
         if (closed_) {
@@ -17,8 +18,15 @@ void EventBus::push(EngineEvent ev) {
             return;
         }
         q_.push_back(std::move(ev));
+        listener = listener_;
     }
     cv_.notify_one();
+    if (listener) listener();
+}
+
+void EventBus::set_listener(std::function<void()> listener) {
+    std::lock_guard lock(m_);
+    listener_ = std::move(listener);
 }
 
 std::optional<EngineEvent> EventBus::try_pop_for(std::chrono::milliseconds timeout) {

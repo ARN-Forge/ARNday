@@ -1,0 +1,70 @@
+﻿{
+    "name":  "m0-20-soak-2h30",
+    "seconds":  9000,
+    "script":  "soak",
+    "query":  "ui=min\u0026motion=full\u0026quality=auto",
+    "page":  "index.html",
+    "samples":  873,
+    "warmupSeconds":  60,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  322.39,
+                         "max":  383.4
+                     },
+    "privateMB":  {
+                      "last":  188.7,
+                      "first":  168.5,
+                      "max":  198.8,
+                      "avg":  191.36
+                  },
+    "privateByKindLast":  "browser=41.1;crashpad-handler=3;gpu-process=72.9;host=3.7;network=11.9;renderer=48.7;utility=7.5",
+    "cpuMachinePct":  {
+                          "avg":  2.55,
+                          "max":  5.96
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  20.43,
+                          "max":  47.7
+                      },
+    "gpu3dPct":  {
+                     "avg":  12.49,
+                     "max":  22.8
+                 },
+    "fps":  {
+                "avg":  43.12,
+                "min":  19.7
+            },
+    "drawnPerSecond":  43.56,
+    "frameP50Ms":  30.66,
+    "frameP95Ms":  31.02,
+    "frameP99Ms":  31.1,
+    "frameMaxMs":  66.9,
+    "longFramePct":  0.17,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.5,
+                     "first":  0.8
+                 },
+    "rttMs":  {
+                  "max":  26.42,
+                  "count":  8938,
+                  "avg":  0.79
+              },
+    "milestonesMs":  {
+                         "navigate":  1124,
+                         "window-restore":  1322315,
+                         "exit":  9000101,
+                         "web-hidden":  1202310,
+                         "window-hide":  2522368,
+                         "environment-ready":  75,
+                         "main-entered":  35,
+                         "window-shown":  48,
+                         "first-frame":  2303,
+                         "web-visible":  1322364,
+                         "window-minimize":  1202299,
+                         "display-refresh":  2304,
+                         "navigation-completed":  1876,
+                         "controller-ready":  1122
+                     }
+}

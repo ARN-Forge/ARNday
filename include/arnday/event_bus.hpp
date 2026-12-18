@@ -24,6 +24,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -58,11 +59,21 @@ public:
     /// Current queue depth. Mostly for tests / diagnostics.
     [[nodiscard]] std::size_t size() const;
 
+    /// Optional "an event arrived" notification, called on the producer
+    /// thread after every successful push (outside the bus lock). Lets a
+    /// consumer with its own event loop (the M2 shell's Win32 loop) wake up
+    /// instead of polling. The callback must be cheap and thread-safe (e.g.
+    /// PostMessage). Pass {} to remove it; set/remove it only while no
+    /// producer can push (before start / after the engine was shut down) or
+    /// accept that a push racing with removal may still call the old one.
+    void set_listener(std::function<void()> listener);
+
 private:
     mutable std::mutex m_;
     std::condition_variable cv_;
     std::deque<EngineEvent> q_;
     bool closed_{false};
+    std::function<void()> listener_;
 };
 
 } // namespace arnday

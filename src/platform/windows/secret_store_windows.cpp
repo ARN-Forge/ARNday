@@ -126,10 +126,13 @@ public:
             cred.CredentialBlob     = blob.data();
         }
 
-        if (!::CredWriteW(&cred, 0)) {
-            const DWORD err = ::GetLastError();
+        const BOOL written = ::CredWriteW(&cred, 0);
+        const DWORD write_err = written ? 0 : ::GetLastError();
+        // M3: the plaintext copy is wiped as soon as Credential Manager has it.
+        if (!blob.empty()) ::SecureZeroMemory(blob.data(), blob.size());
+        if (!written) {
             last_error_ = "CredWriteW failed (GetLastError="
-                        + std::to_string(static_cast<long>(err)) + ").";
+                        + std::to_string(static_cast<long>(write_err)) + ").";
             return SecretStoreStatus::Error;
         }
         return SecretStoreStatus::Ok;
@@ -165,6 +168,7 @@ public:
         if (pcred->CredentialBlobSize > 0 && pcred->CredentialBlob != nullptr) {
             utf8.assign(reinterpret_cast<const char*>(pcred->CredentialBlob),
                         pcred->CredentialBlobSize);
+            ::SecureZeroMemory(pcred->CredentialBlob, pcred->CredentialBlobSize);
         }
         ::CredFree(pcred);
 

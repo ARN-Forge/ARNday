@@ -33,7 +33,12 @@ const arn::core::ToolDefinition& MemoryNoteTool::definition() const noexcept {
                 }}
             }},
             {"required", {"note"}}
-        }
+        },
+        // ARN Core 2.0 (Stage 5): the tool changes (process-local) state, so it
+        // declares `write`. ARNday's ToolPolicy asks the user before the call
+        // runs; the tool's own confirmation request below is then answered by
+        // ARN Core without a second prompt (ToolContext::confirmed).
+        arn::core::ToolPermissions{arn::core::ToolPermission::write}
     };
     return def;
 }
@@ -68,13 +73,55 @@ arn::core::ToolResult MemoryNoteTool::execute(const nlohmann::json& arguments,
     return arn::core::ToolResult::success({{"stored", true}, {"length", note.size()}});
 }
 
-std::shared_ptr<arn::core::ToolRegistry>
-make_default_tool_registry(std::vector<std::string>* scratchpad) {
-    auto reg = std::make_shared<arn::core::ToolRegistry>();
-    reg->register_tool(std::make_shared<CurrentDateTimeTool>());
-    if (scratchpad) {
-        reg->register_tool(std::make_shared<MemoryNoteTool>(scratchpad));
+// ---------------------------------------------------------------------------
+// ObservedTool
+// ---------------------------------------------------------------------------
+ObservedTool::ObservedTool(std::shared_ptr<arn::core::ITool> inner, ToolEventSink sink)
+    : inner_(std::move(inner)), sink_(std::move(sink)) {}
+
+const arn::core::ToolDefinition& ObservedTool::definition() const noexcept {
+    return inner_->definition();
+}
+
+bool ObservedTool::requires_confirmation() const noexcept {
+    return inner_->requires_confirmation();
+}
+
+arn::core::ToolResult ObservedTool::execute(const nlohmann::json& arguments,
+                                            const arn::core::ToolContext& context) {
+    const std::string& name = inner_->definition().name;
+    const std::string call_id(context.call_id);
+    if (sink_) sink_({ToolEvent::Phase::started, call_id, name, {}, {}});
+    try {
+        arn::core::ToolResult result = inner_->execute(arguments, context);
+        std::string status = "completed";
+        if (!result.ok) {
+            const bool stopped = context.stop_token.stop_requested()
+                || (context.cancel_requested && context.cancel_requested->load());
+            status = stopped ? "canceled" : "failed";
+        }
+        if (sink_) sink_({ToolEvent::Phase::finished, call_id, name, status, result.error_message});
+        return result;
+    } catch (const std::exception& ex) {
+        // ARN Core captures the exception (ToolCallStatus::exception); the
+        // lifecycle still ends with exactly one "finished" event.
+        if (sink_) sink_({ToolEvent::Phase::finished, call_id, name, "failed", ex.what()});
+        throw;
+    } catch (...) {
+        if (sink_) sink_({ToolEvent::Phase::finished, call_id, name, "failed", "unknown exception"});
+        throw;
     }
+}
+
+std::shared_ptr<arn::core::ToolRegistry>
+make_default_tool_registry(std::vector<std::string>* scratchpad, ToolEventSink sink) {
+    auto reg = std::make_shared<arn::core::ToolRegistry>();
+    auto add = [&](std::shared_ptr<arn::core::ITool> tool) {
+        if (sink) tool = std::make_shared<ObservedTool>(std::move(tool), sink);
+        reg->register_tool(std::move(tool));
+    };
+    add(std::make_shared<CurrentDateTimeTool>());
+    if (scratchpad) add(std::make_shared<MemoryNoteTool>(scratchpad));
     return reg;
 }
 

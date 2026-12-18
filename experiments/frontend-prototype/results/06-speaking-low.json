@@ -1,0 +1,64 @@
+﻿{
+    "name":  "06-speaking-low",
+    "seconds":  60,
+    "script":  "speaking",
+    "query":  "ui=min\u0026quality=low",
+    "page":  "index.html",
+    "samples":  46,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  378.07,
+                         "max":  383.1
+                     },
+    "privateMB":  {
+                      "last":  164.4,
+                      "first":  169.8,
+                      "max":  169.8,
+                      "avg":  163.73
+                  },
+    "privateByKindLast":  "browser=37.8;crashpad-handler=3.5;gpu-process=66.3;host=3.5;network=11.8;renderer=33.9;utility=7.6",
+    "cpuMachinePct":  {
+                          "avg":  5.83,
+                          "max":  8.23
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  46.64,
+                          "max":  65.8
+                      },
+    "gpu3dPct":  {
+                     "avg":  7.56,
+                     "max":  7.8
+                 },
+    "fps":  {
+                "avg":  60,
+                "min":  60
+            },
+    "drawnPerSecond":  60.44,
+    "frameP50Ms":  16.69,
+    "frameP95Ms":  16.88,
+    "frameP99Ms":  16.96,
+    "frameMaxMs":  18.5,
+    "longFramePct":  0,
+    "tiers":  "low",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.1,
+                     "first":  1.2
+                 },
+    "rttMs":  {
+                  "max":  9.79,
+                  "count":  57,
+                  "avg":  1.06
+              },
+    "milestonesMs":  {
+                         "exit":  60129,
+                         "navigation-completed":  2591,
+                         "controller-ready":  515,
+                         "window-shown":  95,
+                         "navigate":  517,
+                         "first-frame":  2626,
+                         "environment-ready":  109,
+                         "main-entered":  39
+                     }
+}

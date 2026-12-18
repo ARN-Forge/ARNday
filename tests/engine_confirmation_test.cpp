@@ -79,7 +79,7 @@ void test_approve_path() {
     ec.provider_override = mock;
     arnday::AssistantEngine engine(std::move(ec));
     check(engine.start(), "engine.start()");
-    wait_for_ready(engine, 1s);
+    (void)wait_for_ready(engine, 1s);
 
     check(engine.submit_prompt("save that I prefer dark mode"), "submit");
 
@@ -125,7 +125,7 @@ void test_deny_path() {
     ec.provider_override = mock;
     arnday::AssistantEngine engine(std::move(ec));
     check(engine.start(), "engine.start()");
-    wait_for_ready(engine, 1s);
+    (void)wait_for_ready(engine, 1s);
 
     check(engine.submit_prompt("save that I prefer light mode"), "submit");
 
@@ -162,7 +162,7 @@ void test_stale_token_is_rejected() {
     ec.provider_override = mock;
     arnday::AssistantEngine engine(std::move(ec));
     check(engine.start(), "engine.start()");
-    wait_for_ready(engine, 1s);
+    (void)wait_for_ready(engine, 1s);
 
     check(engine.submit_prompt("remember this"), "submit");
 
@@ -170,32 +170,33 @@ void test_stale_token_is_rejected() {
         *engine.events(), arnday::EngineEventKind::ConfirmationRequested, 2s);
     check(confirm_evt.has_value(), "expected ConfirmationRequested");
 
-    // Submit a wrong token first.
-    check(engine.submit_answer_confirmation("not-the-right-token", true),
-           "submit_answer_confirmation accepted by engine (gate will reject)");
+    // M1/B3+B6: a wrong token is refused synchronously and changes nothing.
+    // (Before M1 it was "accepted" and later produced an Error event, which
+    // the UI treated as the end of the turn while the turn was still running.)
+    check(!engine.submit_answer_confirmation("not-the-right-token", true),
+          "a wrong token must be refused");
 
     // Now submit the real token, approved.
     check(engine.submit_answer_confirmation(confirm_evt->confirmation_token, true),
           "submit real token");
+    // A second answer for the same (now resolved) token is refused too.
+    check(!engine.submit_answer_confirmation(confirm_evt->confirmation_token, false),
+          "a second answer for the same token must be refused");
 
-    // Expect an Error event somewhere on the bus for the stale token (it
-    // happens on the worker thread, so it is observable as EngineEvent).
+    // The turn completes successfully and no Error event appears.
     bool saw_error = false;
+    bool saw_done_ok = false;
+    std::string outcome;
     check(wait_until(3s, [&]{
         while (auto e = engine.events()->try_pop()) {
-            if (e->kind == arnday::EngineEventKind::Error
-                && e->error_stage == arnday::EngineErrorStage::Confirmation) {
-                saw_error = true;
-            }
+            if (e->kind == arnday::EngineEventKind::Error) saw_error = true;
+            if (e->kind == arnday::EngineEventKind::ConfirmationResolved) outcome = e->confirmation_outcome;
+            if (e->kind == arnday::EngineEventKind::Done) saw_done_ok = e->ok;
         }
-        return saw_error;
-    }), "expected a Confirmation-stage Error event for the stale token");
-
-    // And ultimately the turn should still complete successfully because the
-    // correct token was accepted.
-    auto done = pop_kind(*engine.events(), arnday::EngineEventKind::Done, 3s);
-    check(done.has_value() && done->ok,
-          "expected a successful Done after the correct token is submitted");
+        return saw_done_ok;
+    }), "expected a successful Done after the correct token is submitted");
+    check(!saw_error, "a stale token must not produce an Error event");
+    check(outcome == "approved", "the confirmation must resolve as approved");
     engine.shutdown();
 }
 

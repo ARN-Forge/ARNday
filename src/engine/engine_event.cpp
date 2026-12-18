@@ -19,6 +19,7 @@ const char* to_string(EngineEventKind k) noexcept {
     case EngineEventKind::Cancelled:              return "Cancelled";
     case EngineEventKind::Error:                  return "Error";
     case EngineEventKind::Done:                   return "Done";
+    case EngineEventKind::ConfirmationResolved:   return "ConfirmationResolved";
     }
     return "Unknown";
 }
@@ -32,6 +33,7 @@ const char* to_string(EngineErrorStage s) noexcept {
     case EngineErrorStage::Confirmation:           return "Confirmation";
     case EngineErrorStage::Shutdown:               return "Shutdown";
     case EngineErrorStage::Other:                  return "Other";
+    case EngineErrorStage::Conversation:           return "Conversation";
     }
     return "Other";
 }
@@ -70,13 +72,25 @@ EngineEvent EngineEvent::tool_started(std::string call_id, std::string name) {
 }
 
 EngineEvent EngineEvent::tool_finished(std::string call_id, std::string name,
-                                       bool ok_, std::string error) {
+                                       bool ok_, std::string error, std::string status) {
     EngineEvent e;
     e.kind = EngineEventKind::ToolFinished;
     e.tool_call_id = std::move(call_id);
     e.tool_name    = std::move(name);
     e.ok           = ok_;
+    e.tool_status  = status.empty() ? std::string(ok_ ? "completed" : "failed") : std::move(status);
     if (!ok_) e.text = std::move(error);
+    return e;
+}
+
+EngineEvent EngineEvent::confirmation_resolved(std::string confirmation_token_,
+                                               std::string tool_name_,
+                                               std::string outcome) {
+    EngineEvent e;
+    e.kind = EngineEventKind::ConfirmationResolved;
+    e.confirmation_token   = std::move(confirmation_token_);
+    e.tool_name            = std::move(tool_name_);
+    e.confirmation_outcome = std::move(outcome);
     return e;
 }
 

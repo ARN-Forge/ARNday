@@ -1,0 +1,112 @@
+:root {
+  --bg: #0b0d14;
+  --panel: #12151f;
+  --text: #e6e8ef;
+  --muted: #8b93a7;
+  --accent: #5fc8ff;
+  --border: #232838;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 24px 16px;
+}
+
+.stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+.orb-stage {
+  position: relative;
+  width: min(360px, 86vw);
+  aspect-ratio: 1;
+}
+
+.orb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.state-line { color: var(--muted); font-size: 13px; }
+#state-label { color: var(--accent); font-weight: 600; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  width: min(460px, 100%);
+}
+
+.panel h1 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+
+button, select {
+  background: #1b2030;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { border-color: #3a4562; }
+button.active { background: #22344f; border-color: var(--accent); color: #fff; }
+
+label { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+.stats {
+  margin: 6px 0 0;
+  padding: 10px;
+  background: #0d1019;
+  border-radius: 8px;
+  font: 12px/1.5 Consolas, "Cascadia Mono", monospace;
+  white-space: pre;
+  overflow-x: auto;
+  color: #c8cede;
+}
+
+/* Measurement mode: orb only. */
+body.min .panel, body.min .state-line { display: none; }
+
+/* ---- CSS fallback orb (no WebGL) ---------------------------------------- */
+.css-orb { position: absolute; inset: 0; display: grid; place-items: center; }
+
+.css-orb-glow {
+  position: absolute;
+  width: 78%; height: 78%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(95, 200, 255, 0.45) 0%, rgba(138, 92, 255, 0.22) 45%, rgba(11, 13, 20, 0) 70%);
+  will-change: transform, opacity;
+}
+
+.css-orb-body {
+  position: absolute;
+  width: 52%; height: 52%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 30%),
+    radial-gradient(circle at 70% 70%, #ff7aa8 0%, rgba(255, 122, 168, 0) 45%),
+    radial-gradient(circle at 30% 70%, #3fd0ff 0%, rgba(63, 208, 255, 0) 55%),
+    radial-gradient(circle at 50% 50%, #6b4dff 0%, #1b1f4a 75%);
+  box-shadow: inset -12px -16px 40px rgba(5, 6, 20, 0.6);
+  will-change: transform, filter;
+}
+
+.css-orb-sheen { position: absolute; inset: 0; border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .css-orb-body, .css-orb-glow { transition: none; }
+}

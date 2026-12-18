@@ -98,7 +98,7 @@ void test_idempotent_shutdown() {
     ec.provider_override = std::make_shared<arnday::testing::MockModelProvider>();
     arnday::AssistantEngine engine(std::move(ec));
     check(engine.start(), "engine.start()");
-    wait_for_kind(*engine.events(), arnday::EngineEventKind::Ready, 1s);
+    (void)wait_for_kind(*engine.events(), arnday::EngineEventKind::Ready, 1s);
     engine.shutdown();
     engine.shutdown(); // second call must not deadlock or crash
     engine.shutdown();

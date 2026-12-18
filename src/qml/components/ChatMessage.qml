@@ -11,6 +11,8 @@
 //   "streaming" — show a subtle caret at the end
 //   "complete"  — normal
 //   "failed"    — red-tinted
+//   "excluded"  — dimmed: shown, but not part of the model's context
+//                 (cancelled/failed turn, or history not carried over)
 
 import QtQuick
 import QtQuick.Controls.Fusion
@@ -23,6 +25,7 @@ Item {
     property string text: ""
     property string state: "complete"
     implicitHeight: layout.implicitHeight + 18
+    opacity: state === "excluded" ? 0.55 : 1.0
 
     Row {
         id: layout
@@ -53,6 +56,10 @@ Item {
             width: Math.min(textContent.implicitWidth + 24, layout.width - 36)
             height: textContent.implicitHeight + 18
 
+            ToolTip.visible: root.state === "excluded" && bubbleHover.hovered
+            ToolTip.text: qsTr("Not part of the conversation context")
+            HoverHandler { id: bubbleHover }
+
             Label {
                 id: textContent
                 anchors.fill: parent
@@ -62,7 +69,7 @@ Item {
                        : root.state === "failed" ? "#F1A0A4"
                        : "#E6E8EC"
                 font.pixelSize: root.role === "system" ? 11 : 14
-                font.italic: root.role === "system"
+                font.italic: root.role === "system" || root.state === "excluded"
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 verticalAlignment: Text.AlignTop

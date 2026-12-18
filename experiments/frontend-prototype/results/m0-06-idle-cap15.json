@@ -1,0 +1,65 @@
+﻿{
+    "name":  "m0-06-idle-cap15",
+    "seconds":  60,
+    "script":  "idle",
+    "query":  "ui=min\u0026idlecap=15\u0026motion=full",
+    "page":  "index.html",
+    "samples":  46,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  365.65,
+                         "max":  370.5
+                     },
+    "privateMB":  {
+                      "last":  163.4,
+                      "first":  161.2,
+                      "max":  163.4,
+                      "avg":  162.63
+                  },
+    "privateByKindLast":  "browser=37.9;crashpad-handler=3.5;gpu-process=66.4;host=3.7;network=11.9;renderer=32.2;utility=7.7",
+    "cpuMachinePct":  {
+                          "avg":  1.2,
+                          "max":  2.05
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  9.61,
+                          "max":  16.4
+                      },
+    "gpu3dPct":  {
+                     "avg":  5,
+                     "max":  5.6
+                 },
+    "fps":  {
+                "avg":  15,
+                "min":  14.8
+            },
+    "drawnPerSecond":  15.31,
+    "frameP50Ms":  66.67,
+    "frameP95Ms":  66.95,
+    "frameP99Ms":  66.95,
+    "frameMaxMs":  84.2,
+    "longFramePct":  0,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  0.8,
+                     "first":  1.1
+                 },
+    "rttMs":  {
+                  "max":  5.35,
+                  "count":  59,
+                  "avg":  0.93
+              },
+    "milestonesMs":  {
+                         "exit":  60108,
+                         "navigation-completed":  1011,
+                         "controller-ready":  745,
+                         "window-shown":  88,
+                         "display-refresh":  1076,
+                         "navigate":  746,
+                         "first-frame":  1075,
+                         "environment-ready":  103,
+                         "main-entered":  31
+                     }
+}

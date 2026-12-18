@@ -45,6 +45,10 @@ public:
         Streaming,
         Complete,
         Failed,
+        /// Shown, but not part of the model's conversation context: the user
+        /// message of a cancelled/failed turn (ARN Core rolls such a turn
+        /// back), or history that could not be carried into a new session.
+        Excluded,
     };
     Q_ENUM(StateId)
 
@@ -77,6 +81,16 @@ public:
 
     // Mark the streaming assistant message as failed (state -> Failed).
     void failAssistantMessage();
+
+    // Mark one message as not part of the conversation context (-> Excluded).
+    void markExcluded(int row);
+
+    // Mark every complete message as Excluded (history that was not carried
+    // over into a new session).
+    void markAllExcluded();
+
+    // State of a row (tests / bridge); Failed for an invalid row.
+    StateId stateAt(int row) const;
 
     // Accessors used by tests and the bridge.
     bool hasStreamingAssistantMessage() const { return streaming_row_ >= 0; }

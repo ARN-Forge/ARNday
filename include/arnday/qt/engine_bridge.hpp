@@ -52,9 +52,11 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "arnday/assistant_engine.hpp"
 #include "arnday/engine_event.hpp"
@@ -76,6 +78,7 @@ class EngineBridge : public QObject {
                NOTIFY currentAssistantTextChanged)
     Q_PROPERTY(QString activityText READ activityText NOTIFY activityTextChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(QString lastErrorCode READ lastErrorCode NOTIFY lastErrorChanged)
     Q_PROPERTY(bool confirmationPending READ confirmationPending
                NOTIFY confirmationPendingChanged)
     Q_PROPERTY(QString confirmationSummary READ confirmationSummary
@@ -115,6 +118,9 @@ public:
     QString currentAssistantText() const { return current_assistant_text_; }
     QString activityText() const { return activity_text_; }
     QString lastError() const { return last_error_; }
+    /// ARN Core ErrorCode name of the last engine error ("authentication",
+    /// "network", ...), or empty for UI-side errors (M1/B7).
+    QString lastErrorCode() const { return last_error_code_; }
     bool confirmationPending() const { return confirmation_pending_; }
     QString confirmationSummary() const { return confirmation_summary_; }
     QString confirmationTool() const { return confirmation_tool_; }
@@ -160,6 +166,14 @@ public slots:
     const EngineConfig* engineConfigForTests() const noexcept {
         return engine_ ? &engine_->config() : nullptr;
     }
+    /// Id of the turn currently shown as busy (0 = none).
+    std::uint64_t activeTurnForTests() const noexcept { return active_turn_; }
+    /// Messages of a conversation waiting to be restored into the next engine.
+    std::size_t carriedMessagesForTests() const noexcept {
+        return carried_conversation_ ? carried_conversation_->messages.size() : 0;
+    }
+    /// Token of the confirmation card currently shown (empty = none).
+    QString pendingConfirmationTokenForTests() const { return latest_pending_token_; }
 
 signals:
     void readyChanged(bool ready);
@@ -193,7 +207,16 @@ private:
     bool saveSettings();
     void rebuildEngineForCurrentConfig();
     void deactivateEngine();
-    void emitError(EngineErrorStage stage, const std::string& message);
+    /// UI-side problem (settings, secret store, missing key, ...). Shown to
+    /// the user; never touches the active turn, the busy flag or messages (M1/B6).
+    void reportUiError(const std::string& message);
+    /// Engine Error event: shown with its code; also never ends a turn —
+    /// only the turn's Done does (M1/B6).
+    void showEngineError(const EngineEvent& e);
+    void clearConfirmationCard();
+    /// The active turn ended (Done): finalize or fail the bubble, and mark the
+    /// user message as outside the context when ARN Core rolled the turn back.
+    void finishActiveTurn(bool ok, bool cancelled, const QString& finalText);
 
     // EngineBridge owns the engine exclusively.
     std::unique_ptr<AssistantEngine> engine_;
@@ -224,6 +247,18 @@ private:
     // sees this value; we keep it server-side to satisfy Slice 2's
     // ConfirmationGate nonce requirement.
     QString latest_pending_token_;
+
+    // M1: the turn currently displayed as busy (id from submit_prompt) and the
+    // row of its user message. Events of other turns never change the UI's
+    // busy / streaming state.
+    std::uint64_t active_turn_{0};
+    int active_user_row_{-1};
+    QString last_error_code_;
+
+    // M1/B1: conversation carried from a replaced engine into the next one.
+    // Kept until a new engine reports it restored (Ready.restored_messages),
+    // so a failed reconfiguration (e.g. missing key) does not lose it.
+    std::optional<arn::core::Conversation> carried_conversation_;
 
     QTimer drain_timer_;
 };

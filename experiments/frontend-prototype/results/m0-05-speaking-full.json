@@ -1,0 +1,65 @@
+﻿{
+    "name":  "m0-05-speaking-full",
+    "seconds":  60,
+    "script":  "speaking",
+    "query":  "ui=min\u0026motion=full\u0026quality=auto",
+    "page":  "index.html",
+    "samples":  46,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  369.89,
+                         "max":  376.7
+                     },
+    "privateMB":  {
+                      "last":  169.9,
+                      "first":  164.6,
+                      "max":  169.9,
+                      "avg":  167.95
+                  },
+    "privateByKindLast":  "browser=38.3;crashpad-handler=3.4;gpu-process=67.9;host=3.8;network=11.9;renderer=36.1;utility=8.5",
+    "cpuMachinePct":  {
+                          "avg":  3.97,
+                          "max":  6.22
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  31.78,
+                          "max":  49.8
+                      },
+    "gpu3dPct":  {
+                     "avg":  20.62,
+                     "max":  20.8
+                 },
+    "fps":  {
+                "avg":  60,
+                "min":  60
+            },
+    "drawnPerSecond":  60.43,
+    "frameP50Ms":  16.69,
+    "frameP95Ms":  16.84,
+    "frameP99Ms":  16.89,
+    "frameMaxMs":  17.4,
+    "longFramePct":  0,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.4,
+                     "first":  1.4
+                 },
+    "rttMs":  {
+                  "max":  1.73,
+                  "count":  59,
+                  "avg":  0.76
+              },
+    "milestonesMs":  {
+                         "exit":  60089,
+                         "navigation-completed":  662,
+                         "controller-ready":  477,
+                         "window-shown":  60,
+                         "display-refresh":  701,
+                         "navigate":  478,
+                         "first-frame":  700,
+                         "environment-ready":  72,
+                         "main-entered":  20
+                     }
+}

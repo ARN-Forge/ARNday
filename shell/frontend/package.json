@@ -1,0 +1,23 @@
+{
+  "name": "arnday-shell-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ARNday shell frontend (M3): TypeScript desktop UI talking to the C++ backend over ShellBridge v1.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:dev": "node scripts/build.mjs --dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "marked": "18.1.3"
+  }
+}

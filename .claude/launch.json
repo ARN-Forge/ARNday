@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "orb-prototype",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5180", "--bind", "127.0.0.1", "--directory", "experiments/frontend-prototype/dist"],
+      "port": 5180
+    },
+    {
+      "name": "shell-ui-dev",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5181", "--bind", "127.0.0.1", "--directory", "shell/frontend/dist-dev"],
+      "port": 5181
+    }
+  ]
+}

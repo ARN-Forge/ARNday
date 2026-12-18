@@ -1,0 +1,192 @@
+{
+  "name": "m0-20-soak-2h30",
+  "durationS": 8992.4,
+  "visible": {
+    "samples": 797,
+    "cpuMachinePct": 2.77,
+    "cpuOneCorePct": 22.1,
+    "gpu3dPct": 13.5,
+    "privateMB": 191.5
+  },
+  "hidden": {
+    "samples": 69,
+    "cpuMachinePct": 0.16,
+    "cpuOneCorePct": 1.3,
+    "gpu3dPct": 1.1,
+    "privateMB": 189.9
+  },
+  "hiddenIntervals": 6,
+  "perState": {
+    "idle": {
+      "windows": 3576,
+      "fps": 22.07,
+      "fpsMin": 19.7,
+      "p95Ms": 48.57,
+      "maxMs": 66.9,
+      "latePct": 0.001,
+      "targetFps": [
+        20,
+        60
+      ]
+    },
+    "interrupted": {
+      "windows": 38,
+      "fps": 60.0,
+      "fpsMin": 60.0,
+      "p95Ms": 16.83,
+      "maxMs": 17.5,
+      "latePct": 0.0,
+      "targetFps": [
+        60
+      ]
+    },
+    "listening": {
+      "windows": 1293,
+      "fps": 59.29,
+      "fpsMin": 20,
+      "p95Ms": 17.84,
+      "maxMs": 50.4,
+      "latePct": 1.026,
+      "targetFps": [
+        60
+      ]
+    },
+    "speaking": {
+      "windows": 2496,
+      "fps": 60.0,
+      "fpsMin": 59.0,
+      "p95Ms": 16.82,
+      "maxMs": 33.5,
+      "latePct": 0.009,
+      "targetFps": [
+        60
+      ]
+    },
+    "thinking": {
+      "windows": 684,
+      "fps": 60.0,
+      "fpsMin": 59,
+      "p95Ms": 16.83,
+      "maxMs": 33.2,
+      "latePct": 0.002,
+      "targetFps": [
+        60
+      ]
+    }
+  },
+  "perSchedule": {
+    "capped": {
+      "windows": 3415,
+      "fps": 20.27,
+      "fpsMin": 19.7,
+      "p95Ms": 50.07,
+      "maxMs": 66.9,
+      "latePct": 0.0,
+      "targetFps": [
+        20,
+        60
+      ]
+    },
+    "continuous": {
+      "windows": 4672,
+      "fps": 59.81,
+      "fpsMin": 22.0,
+      "p95Ms": 17.1,
+      "maxMs": 50.4,
+      "latePct": 0.29,
+      "targetFps": [
+        60
+      ]
+    }
+  },
+  "resumes": [
+    {
+      "at": 1322.4,
+      "firstWindowsFps": [
+        20.0,
+        20,
+        20.0
+      ],
+      "maxFrameMs": 52.4
+    },
+    {
+      "at": 2642.4,
+      "firstWindowsFps": [
+        59.9,
+        60.0,
+        60
+      ],
+      "maxFrameMs": 19.4
+    },
+    {
+      "at": 3962.5,
+      "firstWindowsFps": [
+        60.9,
+        60.0,
+        26.6
+      ],
+      "maxFrameMs": 50.2
+    },
+    {
+      "at": 5282.5,
+      "firstWindowsFps": [
+        20.0,
+        20.0,
+        20.0
+      ],
+      "maxFrameMs": 52.3
+    },
+    {
+      "at": 6602.6,
+      "firstWindowsFps": [
+        59.9,
+        60,
+        60.0
+      ],
+      "maxFrameMs": 18.9
+    },
+    {
+      "at": 7922.7,
+      "firstWindowsFps": [
+        59.9,
+        60,
+        36.4
+      ],
+      "maxFrameMs": 50.2
+    }
+  ],
+  "memory": {
+    "privateFirstMB": 168.5,
+    "privateLastMB": 188.7,
+    "privateMaxMB": 198.8,
+    "slopeMBperMinAll": 0.0332,
+    "slopeMBperMinAfter10min": 0.0065,
+    "jsHeapMinMB": 0.7,
+    "jsHeapMaxMB": 3.3,
+    "jsHeapLastMB": 1.5,
+    "kindsFirst": "browser=41.9;crashpad-handler=3.2;gpu-process=68.5;host=3.6;network=12;renderer=31.9;utility=7.4",
+    "kindsLast": "browser=41.1;crashpad-handler=3;gpu-process=72.9;host=3.7;network=11.9;renderer=48.7;utility=7.5",
+    "slopeMBperMinByKindAfter10min": {
+      "browser": -0.0024,
+      "crashpad-handler": -0.0,
+      "gpu-process": 0.0081,
+      "host": 0.001,
+      "network": -0.0001,
+      "renderer": -0.0002,
+      "utility": 0.0003
+    }
+  },
+  "tierChanges": [],
+  "protocol": {
+    "accepted": 200517,
+    "rejected": 0,
+    "lastRejectedType": ""
+  },
+  "lastState": "idle",
+  "rttMs": {
+    "count": 8938,
+    "median": 0.69,
+    "p99": 2.32,
+    "max": 26.42
+  }
+}

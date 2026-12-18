@@ -1,0 +1,65 @@
+﻿{
+    "name":  "m0-21-soak-idle-2h30",
+    "seconds":  9000,
+    "script":  "idle",
+    "query":  "ui=min\u0026motion=full\u0026quality=auto\u0026idlecap=20",
+    "page":  "index.html",
+    "samples":  873,
+    "warmupSeconds":  60,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  297.91,
+                         "max":  365.7
+                     },
+    "privateMB":  {
+                      "last":  181.9,
+                      "first":  162.4,
+                      "max":  188.6,
+                      "avg":  182.1
+                  },
+    "privateByKindLast":  "browser=37.8;crashpad-handler=3;gpu-process=68.6;host=3.6;network=11.6;renderer=48.7;utility=8.4",
+    "cpuMachinePct":  {
+                          "avg":  1.61,
+                          "max":  3.42
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  12.86,
+                          "max":  27.3
+                      },
+    "gpu3dPct":  {
+                     "avg":  5.54,
+                     "max":  6.7
+                 },
+    "fps":  {
+                "avg":  20,
+                "min":  19.7
+            },
+    "drawnPerSecond":  20.47,
+    "frameP50Ms":  50,
+    "frameP95Ms":  50.16,
+    "frameP99Ms":  50.16,
+    "frameMaxMs":  67.1,
+    "longFramePct":  0,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.2,
+                     "first":  0.8
+                 },
+    "rttMs":  {
+                  "max":  19.24,
+                  "count":  8938,
+                  "avg":  0.82
+              },
+    "milestonesMs":  {
+                         "exit":  9000120,
+                         "navigation-completed":  2049,
+                         "controller-ready":  1101,
+                         "window-shown":  73,
+                         "display-refresh":  2379,
+                         "navigate":  1108,
+                         "first-frame":  2378,
+                         "environment-ready":  96,
+                         "main-entered":  41
+                     }
+}

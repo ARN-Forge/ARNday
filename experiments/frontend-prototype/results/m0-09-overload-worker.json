@@ -1,0 +1,66 @@
+﻿{
+    "name":  "m0-09-overload-worker",
+    "seconds":  180,
+    "script":  "speaking",
+    "query":  "ui=min\u0026motion=full\u0026quality=auto\u0026mode=worker\u0026stress=15,40,60",
+    "page":  "index.html",
+    "samples":  125,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  358.29,
+                         "max":  378.6
+                     },
+    "privateMB":  {
+                      "last":  164.6,
+                      "first":  165.2,
+                      "max":  174,
+                      "avg":  168.2
+                  },
+    "privateByKindLast":  "browser=35.9;crashpad-handler=3;gpu-process=69.6;host=3.6;network=11.5;renderer=33.6;utility=7.4",
+    "cpuMachinePct":  {
+                          "avg":  2.35,
+                          "max":  7.67
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  18.83,
+                          "max":  61.4
+                      },
+    "gpu3dPct":  {
+                     "avg":  19.36,
+                     "max":  98.4
+                 },
+    "fps":  {
+                "avg":  56.49,
+                "min":  24.6
+            },
+    "drawnPerSecond":  56.87,
+    "frameP50Ms":  17.19,
+    "frameP95Ms":  21.79,
+    "frameP99Ms":  22.57,
+    "frameMaxMs":  116.9,
+    "longFramePct":  6.11,
+    "tiers":  "high,medium,low",
+    "tierChanges":  5,
+    "jsHeapMB":  {
+                     "last":  1.6,
+                     "first":  1.3
+                 },
+    "rttMs":  {
+                  "max":  52.52,
+                  "count":  178,
+                  "avg":  1.94
+              },
+    "milestonesMs":  {
+                         "exit":  180170,
+                         "navigation-completed":  1805,
+                         "controller-ready":  1201,
+                         "window-shown":  126,
+                         "display-refresh":  1855,
+                         "navigate":  1270,
+                         "first-frame":  1853,
+                         "environment-ready":  156,
+                         "web-hidden":  109672,
+                         "main-entered":  48
+                     }
+}

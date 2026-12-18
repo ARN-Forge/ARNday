@@ -1,0 +1,64 @@
+﻿{
+    "name":  "11-jank-mainthread",
+    "seconds":  45,
+    "script":  "speaking",
+    "query":  "quality=high\u0026jank=1\u0026mode=main",
+    "page":  "index.html",
+    "samples":  34,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  368.77,
+                         "max":  375
+                     },
+    "privateMB":  {
+                      "last":  163.4,
+                      "first":  172.3,
+                      "max":  172.3,
+                      "avg":  164.6
+                  },
+    "privateByKindLast":  "browser=37.9;crashpad-handler=3.4;gpu-process=70.5;host=3.5;network=11.9;renderer=27.6;utility=8.6",
+    "cpuMachinePct":  {
+                          "avg":  6.57,
+                          "max":  9.53
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  52.52,
+                          "max":  76.2
+                      },
+    "gpu3dPct":  {
+                     "avg":  16.58,
+                     "max":  17.8
+                 },
+    "fps":  {
+                "avg":  52.82,
+                "min":  47.5
+            },
+    "drawnPerSecond":  53.32,
+    "frameP50Ms":  16.7,
+    "frameP95Ms":  16.93,
+    "frameP99Ms":  20.25,
+    "frameMaxMs":  149.9,
+    "longFramePct":  1.93,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.4,
+                     "first":  2.2
+                 },
+    "rttMs":  {
+                  "max":  1.97,
+                  "count":  42,
+                  "avg":  0.97
+              },
+    "milestonesMs":  {
+                         "exit":  45115,
+                         "navigation-completed":  2742,
+                         "controller-ready":  634,
+                         "window-shown":  74,
+                         "navigate":  635,
+                         "first-frame":  2732,
+                         "environment-ready":  89,
+                         "main-entered":  39
+                     }
+}

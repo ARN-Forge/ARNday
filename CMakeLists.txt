@@ -147,6 +147,26 @@ add_library(arnday::dev ALIAS arnday_dev)
 add_library(arnday::core ALIAS arnday_core)
 
 # -----------------------------------------------------------------------------
+# arnday_shellbridge — ShellBridge v1 (M2): the JSON protocol between the C++
+# backend and the TypeScript frontend, plus the platform-neutral bridge that
+# drives AssistantEngine. No WebView2, no Win32, no Qt: always built, and
+# tested without a web view. The native shells (WebView2 today, WebKitGTK
+# later) only move JSON strings in and out.
+# -----------------------------------------------------------------------------
+add_library(arnday_shellbridge STATIC
+    src/shell/protocol.cpp
+    src/shell/shell_bridge.cpp
+    src/shell/transcript.cpp
+)
+arnday_apply_common_settings(arnday_shellbridge)
+target_link_libraries(arnday_shellbridge
+    PUBLIC arnday_core arnday::engine arnday::secret_store
+    # produce_mock_provider() for the offline "Mock / Development" provider,
+    # exactly as the Qt GUI uses it.
+    PRIVATE arnday::dev)
+add_library(arnday::shellbridge ALIAS arnday_shellbridge)
+
+# -----------------------------------------------------------------------------
 # Runtime DLL deployment — Windows only.
 #
 # arn::core transitively links OpenSSL::SSL / OpenSSL::Crypto (via the
@@ -199,6 +219,59 @@ target_link_libraries(arnday
         arnday::dev
 )
 arnday_deploy_openssl_dlls(arnday)
+
+# -----------------------------------------------------------------------------
+# arnday_shell — the new native shell (M2): C++23 + WebView2 + TypeScript
+# frontend, no Qt. Windows only for now (a WebKitGTK implementation of
+# IWebShell is planned). Off by default so existing builds are unchanged:
+#
+#   cmake -S . -B build -DARNDAY_BUILD_SHELL=ON -DARNDAY_FETCH_WEBVIEW2_SDK=ON
+#         [-DARNDAY_BUILD_QT_GUI=OFF]
+#   (cd shell/frontend && npm ci && npm run build)   # before building
+# -----------------------------------------------------------------------------
+option(ARNDAY_BUILD_SHELL "Build the WebView2 shell (arnday_shell, Windows)" OFF)
+set(ARNDAY_SHELL_FRONTEND_DIST "${CMAKE_CURRENT_SOURCE_DIR}/shell/frontend/dist" CACHE PATH
+    "Built TypeScript frontend (npm run build in shell/frontend)")
+
+if (ARNDAY_BUILD_SHELL)
+    if (NOT WIN32)
+        message(FATAL_ERROR "ARNDAY_BUILD_SHELL: only the Windows (WebView2) shell exists so far.")
+    endif()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ArndayWebView2.cmake)
+    arnday_find_webview2_sdk()
+
+    if (NOT EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html")
+        message(WARNING
+            "ARNday shell: the frontend is not built (${ARNDAY_SHELL_FRONTEND_DIST}/index.html missing).\n"
+            "Run: cd shell/frontend && npm ci && npm run build — then build again.")
+    endif()
+
+    add_library(arnday_shell_win STATIC
+        src/shell/windows/webview2_shell.cpp
+        src/shell/windows/shell_app.cpp
+    )
+    arnday_apply_common_settings(arnday_shell_win)
+    target_compile_definitions(arnday_shell_win PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(arnday_shell_win PUBLIC arnday::shellbridge arnday::webview2)
+
+    add_executable(arnday_shell WIN32 src/shell/windows/main.cpp)
+    arnday_apply_common_settings(arnday_shell)
+    target_link_libraries(arnday_shell PRIVATE arnday_shell_win)
+    arnday_deploy_openssl_dlls(arnday_shell)
+
+    # Copy the built frontend next to the executable (<exe dir>/frontend).
+    function(arnday_deploy_shell_frontend target)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:${target}>/frontend"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARNDAY_SHELL_FRONTEND_DIST}"
+                    "$<TARGET_FILE_DIR:${target}>/frontend"
+            COMMENT "Deploying the shell frontend next to ${target}"
+            VERBATIM)
+    endfunction()
+    if (EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html")
+        arnday_deploy_shell_frontend(arnday_shell)
+    endif()
+endif()
 
 # -----------------------------------------------------------------------------
 # Qt 6 GUI executable — Slice 3.
@@ -458,6 +531,30 @@ if (ARNDAY_BUILD_TESTS)
         set_tests_properties(arnday_qml_navigation PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         )
+
+        # --- M1 bridge regression tests (B1, B3, B6, B7 at the Qt boundary) ---
+        add_executable(arnday_engine_bridge_m1_test tests/engine_bridge_m1_test.cpp)
+        set_target_properties(arnday_engine_bridge_m1_test PROPERTIES AUTOMOC ON)
+        target_link_libraries(arnday_engine_bridge_m1_test
+            PRIVATE arnday_core arnday::qt_bridge Qt6::Core)
+        add_test(NAME arnday_engine_bridge_m1 COMMAND arnday_engine_bridge_m1_test)
+
+        # The Qt test executables are not processed by windeployqt (only
+        # arnday_gui is), so on a machine without Qt on PATH they cannot find
+        # Qt6Test(d).dll etc. and Windows shows a modal "DLL not found" dialog.
+        # Let ctest put the Qt kit's bin/ directory (and its QML/plugins)
+        # in front of PATH for exactly these tests.
+        set(ARNDAY_QT_TEST_TARGETS
+            arnday_message_model
+            arnday_engine_bridge_provider
+            arnday_qml_navigation
+            arnday_engine_bridge_m1)
+        if (WIN32)
+            foreach(qt_test ${ARNDAY_QT_TEST_TARGETS})
+                set_property(TEST ${qt_test} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            endforeach()
+        endif()
     endif()
 
     # --- Slice 4 provider-configuration tests ---------------------------
@@ -471,6 +568,51 @@ if (ARNDAY_BUILD_TESTS)
     target_link_libraries(arnday_provider_config_test
         PRIVATE arnday_core arnday::engine arnday::dev)
     add_test(NAME arnday_provider_config COMMAND arnday_provider_config_test)
+
+    # --- M1 engine regression tests (B1-B5, B7; no Qt, no network) ----------
+    add_executable(arnday_engine_m1_regression_test tests/engine_m1_regression_test.cpp)
+    target_link_libraries(arnday_engine_m1_regression_test
+        PRIVATE arnday_core arnday::engine arnday::dev)
+    add_test(NAME arnday_engine_m1_regression COMMAND arnday_engine_m1_regression_test)
+
+    # --- M2 ShellBridge v1 tests (no WebView2, no Qt) ------------------------
+    add_executable(arnday_shell_protocol_test tests/shell_protocol_test.cpp)
+    target_link_libraries(arnday_shell_protocol_test PRIVATE arnday::shellbridge)
+    add_test(NAME arnday_shell_protocol COMMAND arnday_shell_protocol_test)
+
+    add_executable(arnday_shell_bridge_test tests/shell_bridge_test.cpp)
+    target_link_libraries(arnday_shell_bridge_test PRIVATE arnday::shellbridge arnday::dev)
+    add_test(NAME arnday_shell_bridge COMMAND arnday_shell_bridge_test)
+
+    # --- M3 display transcript (conversation.snapshot source) ------------------
+    add_executable(arnday_shell_transcript_test tests/shell_transcript_test.cpp)
+    target_link_libraries(arnday_shell_transcript_test PRIVATE arnday::shellbridge arnday::dev)
+    add_test(NAME arnday_shell_transcript COMMAND arnday_shell_transcript_test)
+
+    # --- M2 shell end-to-end (real window + WebView2 + frontend bundle) ------
+    # Needs a desktop session and the WebView2 Runtime; only the model is
+    # scripted. Built with -DARNDAY_BUILD_SHELL=ON.
+    if (TARGET arnday_shell_win)
+        add_executable(arnday_shell_e2e_test tests/shell_e2e_main.cpp)
+        # Own output folder: its frontend copy also contains the self-test page,
+        # which must never end up next to the real arnday_shell.exe.
+        set_target_properties(arnday_shell_e2e_test PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/shell_e2e")
+        arnday_apply_common_settings(arnday_shell_e2e_test)
+        target_link_libraries(arnday_shell_e2e_test PRIVATE arnday_shell_win arnday::dev)
+        arnday_deploy_openssl_dlls(arnday_shell_e2e_test)
+        set(_selftest_dir "${ARNDAY_SHELL_FRONTEND_DIST}/../dist-selftest")
+        if (EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html" AND EXISTS "${_selftest_dir}/selftest.html")
+            arnday_deploy_shell_frontend(arnday_shell_e2e_test)
+            # The self-test page is added only to the test's copy of the frontend.
+            add_custom_command(TARGET arnday_shell_e2e_test POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${_selftest_dir}"
+                        "$<TARGET_FILE_DIR:arnday_shell_e2e_test>/frontend"
+                VERBATIM)
+            add_test(NAME arnday_shell_e2e COMMAND arnday_shell_e2e_test)
+            set_tests_properties(arnday_shell_e2e PROPERTIES TIMEOUT 180)
+        endif()
+    endif()
 
     # Deploy OpenSSL runtime DLLs to every test executable so ctest can
     # launch them without the OpenSSL bin/ directory on PATH.
@@ -486,7 +628,15 @@ if (ARNDAY_BUILD_TESTS)
             arnday_message_model_test
             arnday_engine_bridge_provider_test
             arnday_qml_navigation_test
-            arnday_provider_config_test)
-        arnday_deploy_openssl_dlls(${test_target})
+            arnday_provider_config_test
+            arnday_engine_m1_regression_test
+            arnday_engine_bridge_m1_test
+            arnday_shell_protocol_test
+            arnday_shell_bridge_test
+            arnday_shell_transcript_test)
+        # The Qt test targets do not exist when ARNDAY_BUILD_QT_GUI=OFF.
+        if (TARGET ${test_target})
+            arnday_deploy_openssl_dlls(${test_target})
+        endif()
     endforeach()
 endif()

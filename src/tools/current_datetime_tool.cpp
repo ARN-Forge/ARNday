@@ -62,7 +62,11 @@ const arn::core::ToolDefinition& CurrentDateTimeTool::definition() const noexcep
             {"type", "object"},
             {"properties", nlohmann::json::object()},
             {"additionalProperties", false}
-        }
+        },
+        // ARN Core 2.0 (Stage 5): declared effects. Reading the clock touches
+        // no application state, so the tool declares no permissions at all and
+        // the policy allows it without confirmation.
+        arn::core::ToolPermissions{}
     };
     return def;
 }

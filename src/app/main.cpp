@@ -74,7 +74,7 @@ void print_event(const arnday::EngineEvent& e) {
         std::cout << "\n[tool-start] " << e.tool_name << "\n" << std::flush;
         break;
     case arnday::EngineEventKind::ToolFinished:
-        std::cout << "[tool-finish " << (e.ok ? "ok" : "fail")
+        std::cout << "[tool-finish " << e.tool_status
                   << "] " << e.tool_name;
         if (!e.ok) std::cout << " err=" << e.text;
         std::cout << "\n" << std::flush;
@@ -89,8 +89,13 @@ void print_event(const arnday::EngineEvent& e) {
     case arnday::EngineEventKind::Cancelled:
         std::cout << "\n[cancelled]\n" << std::flush;
         break;
+    case arnday::EngineEventKind::ConfirmationResolved:
+        std::cout << "[confirm-resolved " << e.confirmation_outcome << "] "
+                  << e.tool_name << "\n" << std::flush;
+        break;
     case arnday::EngineEventKind::Error:
         std::cout << "\n[error/" << arnday::to_string(e.error_stage)
+                  << (e.error_code.empty() ? "" : "/" + e.error_code)
                   << "] " << e.text << "\n" << std::flush;
         break;
     case arnday::EngineEventKind::Done:

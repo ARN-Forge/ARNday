@@ -5,7 +5,10 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <arn/core/tool/tool.hpp>
 #include <arn/core/tool/tool_registry.hpp>
@@ -49,11 +52,40 @@ private:
     std::vector<std::string>* scratchpad_;
 };
 
+/// Typed tool lifecycle notification (M1/B4). Replaces guessing a tool's
+/// state from ARN Core's human-readable progress text.
+struct ToolEvent {
+    enum class Phase { started, finished };
+    Phase phase{Phase::started};
+    std::string call_id;   ///< ToolContext::call_id (the model's call id)
+    std::string name;
+    std::string status;    ///< finished only: "completed" | "failed" | "canceled"
+    std::string error;     ///< finished only, when status != "completed"
+};
+using ToolEventSink = std::function<void(const ToolEvent&)>;
+
+/// Decorator around one of ARNday's own tools. ARN Core calls ITool::execute()
+/// only after argument validation, policy and confirmation succeeded, so
+/// "started" means the call really runs, and every "started" is followed by
+/// exactly one "finished" (also when the tool fails, is cancelled or throws).
+/// Calls rejected before execution (denied, unknown, invalid arguments,
+/// cancelled during confirmation) produce no tool events at all.
+class ObservedTool final : public arn::core::ITool {
+public:
+    ObservedTool(std::shared_ptr<arn::core::ITool> inner, ToolEventSink sink);
+    const arn::core::ToolDefinition& definition() const noexcept override;
+    bool requires_confirmation() const noexcept override;
+    arn::core::ToolResult execute(const nlohmann::json& arguments,
+                                  const arn::core::ToolContext& context) override;
+private:
+    std::shared_ptr<arn::core::ITool> inner_;
+    ToolEventSink sink_;
+};
+
 /// Construct a fresh ToolRegistry preloaded with the two demonstration
-/// tools. The scratchpad is owned by the caller; the returned ToolRegistry
-/// holds shared_ptrs to two MemoryNoteTool/CurrentDateTimeTool that share
-/// ownership semantics with the caller's scratchpad pointer.
+/// tools. The scratchpad is owned by the caller. With a sink, every tool is
+/// wrapped in an ObservedTool that reports started/finished events.
 [[nodiscard]] std::shared_ptr<arn::core::ToolRegistry>
-make_default_tool_registry(std::vector<std::string>* scratchpad);
+make_default_tool_registry(std::vector<std::string>* scratchpad, ToolEventSink sink = {});
 
 } // namespace arnday

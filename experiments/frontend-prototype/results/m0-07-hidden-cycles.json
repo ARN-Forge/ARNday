@@ -1,0 +1,70 @@
+﻿{
+    "name":  "m0-07-hidden-cycles",
+    "seconds":  160,
+    "script":  "speaking",
+    "query":  "ui=min\u0026motion=full",
+    "page":  "index.html",
+    "samples":  122,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  376.07,
+                         "max":  382.7
+                     },
+    "privateMB":  {
+                      "last":  165.7,
+                      "first":  164.7,
+                      "max":  168.3,
+                      "avg":  164.03
+                  },
+    "privateByKindLast":  "browser=36.9;crashpad-handler=3;gpu-process=67.8;host=3.6;network=11.5;renderer=35.3;utility=7.5",
+    "cpuMachinePct":  {
+                          "avg":  2.43,
+                          "max":  7.14
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  19.47,
+                          "max":  57.1
+                      },
+    "gpu3dPct":  {
+                     "avg":  9.78,
+                     "max":  21.2
+                 },
+    "fps":  {
+                "avg":  59.99,
+                "min":  59
+            },
+    "drawnPerSecond":  60,
+    "frameP50Ms":  16.7,
+    "frameP95Ms":  16.88,
+    "frameP99Ms":  17.04,
+    "frameMaxMs":  33.4,
+    "longFramePct":  0.02,
+    "tiers":  "high",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  1.4,
+                     "first":  1.3
+                 },
+    "rttMs":  {
+                  "max":  23.6,
+                  "count":  158,
+                  "avg":  0.98
+              },
+    "milestonesMs":  {
+                         "navigate":  901,
+                         "window-restore":  61475,
+                         "exit":  160130,
+                         "web-hidden":  31470,
+                         "window-hide":  91516,
+                         "environment-ready":  128,
+                         "main-entered":  35,
+                         "window-shown":  98,
+                         "first-frame":  1451,
+                         "web-visible":  61507,
+                         "window-minimize":  31466,
+                         "display-refresh":  1453,
+                         "navigation-completed":  1271,
+                         "controller-ready":  899
+                     }
+}

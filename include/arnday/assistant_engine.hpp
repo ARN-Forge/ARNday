@@ -3,50 +3,67 @@
 // assistant_engine.hpp — ARNday headless assistant runtime.
 //
 // Single concrete class. Owns one `arn::core::AgentSession` on a private
-// worker thread. The UI / REPL / future Qt layer never touches AgentSession
+// worker thread. The UI / REPL / Qt layer never touches AgentSession
 // directly; it interacts only with this engine's public methods and the
 // EventBus it consumes.
 //
 // Threading discipline (DO NOT change without re-reading the test suite):
 //
-//   * Normal operations (start, prompt, reset, shutdown, answer_confirmation)
-//     go through a single-threaded command queue that is drained on the
-//     worker thread. The worker thread is the sole owner of AgentSession.
+//   * Normal operations (start, prompt, reset, shutdown) go through a
+//     single-threaded command queue drained on the worker thread. The worker
+//     thread is the sole owner of AgentSession.
 //
-//   * Cancellation is intentionally cross-thread. AgentSession's
-//     `cancel_active_request()` is documented thread-safe (see ARN Core
-//     docs/streaming-and-cancellation.md) and is the ONLY way to interrupt
-//     a blocked `prompt()`. The command queue cannot interrupt a blocked
-//     prompt (the worker is single-threaded and busy inside prompt()). The
-//     engine therefore exposes a thread-safe `request_cancel()` that
-//     bypasses the queue. Tests must exercise this path.
+//   * Turns use ARN Core 2.0's AgentSession::send() with a per-turn
+//     std::stop_source (M1/B7). Results are typed (arn::core::Error); the
+//     engine forwards the ErrorCode name, retryability and HTTP status in the
+//     Error event instead of a flattened string.
 //
-//   * Streaming data (tokens / progress / tool lifecycle) is produced by
-//     ARN Core callbacks that may expose std::string_view whose lifetime
-//     ends when the callback returns. The engine copies into owned
-//     std::string BEFORE publishing to the EventBus, satisfying invariant
-//     "no event payload contains borrowed ARN Core string_view data".
+//   * Cancellation is cross-thread: request_cancel() requests a stop on the
+//     active turn's stop_source and marks every turn submitted so far as
+//     cancelled (a turn still waiting in the queue is answered with
+//     Cancelled + Done without reaching the model). The same stop token is
+//     what ARN Core hands to the confirmation handler
+//     (ConfirmationRequest::stop_token), so a Stop while a confirmation is
+//     pending ends the wait at once (M1/B2).
 //
-//   * Confirmation flow runs on ARN Core's `arn::core::ConfirmationGate`.
-//     The engine's `ConfirmationFn` calls gate.wait() with a lambda that
-//     (a) publishes a ConfirmationRequested event including a freshly
-//     generated token, and (b) blocks the worker thread. The UI thread
-//     later calls `answer_confirmation(token, approve)` which calls
-//     gate.answer(token, approved). Wrong tokens are rejected by the gate.
+//   * Confirmations run on ARN Core's ConfirmationGate. Lifecycle (M1/B3):
+//     ConfirmationRequested(token) -> exactly one ConfirmationResolved(token,
+//     outcome) with outcome approved | rejected | timeout | canceled, always
+//     before the turn's Done. submit_answer_confirmation() answers the gate
+//     directly (the worker is blocked in the gate) and returns whether the
+//     answer was accepted; a stale or unknown token is simply refused and
+//     never produces an Error event.
+//
+//   * Tool lifecycle (M1/B4) comes from ObservedTool wrappers around ARNday's
+//     own tools: ToolStarted / ToolFinished with the model's call id and a
+//     status, never derived from progress text.
+//
+//   * Streaming data (tokens / progress / tool lifecycle) is produced by ARN
+//     Core callbacks that may expose std::string_view whose lifetime ends when
+//     the callback returns. The engine copies into owned std::string BEFORE
+//     publishing to the EventBus.
+//
+//   * Conversation continuity (M1/B1): the conversation lives in the
+//     AgentSession. When the owner replaces the engine (provider / model /
+//     key change), it calls shutdown() and then take_conversation(), and
+//     passes the result to the next engine as EngineConfig::initial_conversation.
+//     The worker exports it after the last completed turn (ARN Core rolls a
+//     cancelled or failed turn back, so it is never half-written).
 //
 //   * API keys: NEVER stored as a member of this class. The engine pulls a
 //     key from the injected ISecretStore only for the single
-//     `set_provider()` / `configure_provider()` call and scrubs the local
-//     buffer immediately after. Tests inject a MockModelProvider and skip
-//     secret-store lookup entirely; the engine's secret-store method is
-//     unreachable in that path.
+//     configure_provider() call and scrubs the local buffer immediately after.
 
 #pragma once
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <variant>
@@ -58,6 +75,7 @@
 #include "arnday/secret_store.hpp"
 
 #include <arn/core/agent/agent_session.hpp>
+#include <arn/core/persistence/conversation_store.hpp>
 #include <arn/core/provider/model_provider.hpp>
 #include <arn/core/tool/tool_registry.hpp>
 
@@ -66,42 +84,21 @@ namespace arnday {
 // ---------------------------------------------------------------------------
 // Configuration for an engine instance.
 // ---------------------------------------------------------------------------
-//
-// Defaults are sensible; callers may override. The engine does not consult
-// any global environment variables. `provider_override` is intended for
-// tests and the development REPL — supplying a non-null provider causes
-// the engine to bypass secret-store lookup, which is the right behavior
-// when running offline.
-//
-// Production code paths: leave provider_override empty and provide a
-// provider_type + secret_id. The engine will:
-//   1. Create the built-in provider via arn::core::create_provider(type).
-//   2. Look up the API key from secret_store at secret_id.
-//   3. Wire it into configure_provider().
-//   4. Scrub the local key buffer.
-//   5. Select the model (explicit model_id or preferred_model()).
-// ---------------------------------------------------------------------------
 struct EngineConfig {
     /// Logical ARNday provider. Defaults to mock so first launch / tests /
-    /// CI work fully offline. The Qt GUI re-creates this with the
-    /// persisted selected_provider at startup.
+    /// CI work fully offline.
     ProviderId provider_id{ProviderId::mock};
 
     /// ARN Core ProviderType that we actually instantiate.
-    /// Defaults to custom (which corresponds to ProviderId::mock via
-    /// `to_core_provider_type`). Tests may override via provider_override.
     arn::core::ProviderType core_provider_type{arn::core::ProviderType::custom};
 
-    /// Stable ARNday secret identifier. Defaults to the standard one for
-    /// the chosen provider_id. Empty means "do not read any secret".
-    /// Always empty when provider_id == ProviderId::mock.
+    /// Stable ARNday secret identifier. Empty means "do not read any secret".
     std::string secret_id;
 
-    /// Optional explicit model id. Empty means use the provider's
-    /// preferred_model() after configure_provider().
+    /// Optional explicit model id. Empty means the provider's preferred model.
     std::string model_id;
 
-    /// System instruction passed to AgentSession::set_system_instruction.
+    /// System instruction passed to the AgentSession.
     std::string system_instruction{
         "You are a concise, helpful personal AI assistant named ARNday. "
         "Use tools when appropriate and ask before doing anything destructive."
@@ -111,43 +108,36 @@ struct EngineConfig {
     int max_tool_rounds{8};
     std::size_t max_history_entries{40};
 
-    /// Confirmation timeout (ms). Default 60s — short enough that the
-    /// REPL and Qt UI stay responsive; long enough that humans notice.
+    /// Confirmation timeout. A Stop always ends the wait immediately.
     std::chrono::milliseconds confirmation_timeout{std::chrono::seconds(60)};
 
-    /// Injected. The engine never owns this; the caller must keep it alive
-    /// at least until shutdown() returns. Default-constructed
-    /// `make_platform_secret_store()` is used when nullptr.
+    /// Injected. Default `make_platform_secret_store()` is used when nullptr.
     std::shared_ptr<ISecretStore> secret_store;
 
-    /// Test/REPL ONLY: if non-null, the engine uses this provider directly.
-    /// A mock override uses a deterministic fake key and never consults the
-    /// secret store. A production override still obtains its credential from
-    /// secret_store; this makes the production credential path testable
-    /// offline without changing the application-facing ownership model.
+    /// Test/REPL: if non-null, the engine uses this provider directly.
     std::shared_ptr<arn::core::IModelProvider> provider_override;
+
+    /// Conversation to continue (M1/B1): typically the result of the previous
+    /// engine's take_conversation(). Imported after the provider is configured;
+    /// on failure an Error (stage Conversation) is published and the session
+    /// starts empty — the history is never partially applied.
+    std::optional<arn::core::Conversation> initial_conversation;
 };
 
 // ---------------------------------------------------------------------------
 // Commands — pushed by the UI thread, executed serially on the worker.
 // ---------------------------------------------------------------------------
 struct EngineCommandPrompt {
+    std::uint64_t turn_id{0};
     std::string text;
 };
 struct EngineCommandReset {};
 struct EngineCommandShutdown {};
-struct EngineCommandAnswerConfirmation {
-    std::string token;
-    bool approved{false};
-};
-struct EngineCommandNoop {}; // internal keep-alive for the queue
 
 using EngineCommand = std::variant<
     EngineCommandPrompt,
     EngineCommandReset,
-    EngineCommandShutdown,
-    EngineCommandAnswerConfirmation,
-    EngineCommandNoop
+    EngineCommandShutdown
 >;
 
 // ---------------------------------------------------------------------------
@@ -163,132 +153,98 @@ public:
 
     // ----- Lifecycle ---------------------------------------------------
 
-    /// Spin the worker thread; configure the (real or mock) provider; emit
-    /// Ready. Returns false synchronously if the worker thread could not be
-    /// started. Configuration errors are reported asynchronously as
-    /// EngineEvent::Error events on the bus.
+    /// Spin the worker thread; configure the provider; emit Ready.
     [[nodiscard]] bool start();
 
-    /// Stop the worker thread gracefully. Idempotent. Safe to call from any
-    /// thread.
+    /// Stop the worker thread gracefully. Idempotent. Safe from any thread.
     void shutdown();
 
     [[nodiscard]] bool running() const noexcept { return running_.load(); }
 
     // ----- Commands from the UI / REPL ---------------------------------
 
-    /// Queue a user prompt. Returns false if not running.
-    bool submit_prompt(std::string text);
+    /// Queue a user prompt. Returns the turn id (> 0) every event of this
+    /// turn carries, or 0 if the engine is not running.
+    std::uint64_t submit_prompt(std::string text);
 
-    /// Out-of-band cancel of the active turn. Thread-safe.
-    /// Implemented via AgentSession::cancel_active_request(), which is
-    /// documented thread-safe by ARN Core. See docs above for rationale.
+    /// Cancel the active turn and every turn submitted before this call.
+    /// Thread-safe, never blocks; a pending confirmation ends immediately.
     void request_cancel();
 
-    /// Queue a session reset. Clears conversation history on the provider.
+    /// Queue a session reset (clears the conversation).
     bool submit_reset();
 
-    /// Queue an answer to a previously-emitted ConfirmationRequested.
-    /// Tokens are matched exactly; mismatches are ignored. The engine also
-    /// forwards the answer OUT-OF-BAND to the gate (mirroring the
-    /// cancellation path) because the worker thread is normally blocked in
-    /// `gate.wait()` and cannot drain its own command queue until the gate
-    /// unblocks. We must therefore answer the gate directly.
+    /// Answer the pending confirmation. Returns true only if `token` is the
+    /// confirmation currently waiting and the answer was accepted. Stale,
+    /// unknown or already-resolved tokens return false and change nothing.
     bool submit_answer_confirmation(std::string token, bool approved);
+
+    // ----- Conversation continuity (M1/B1) ------------------------------
+
+    /// After shutdown(): the conversation as of the last completed turn, or
+    /// nullopt if the provider was never configured, the conversation could
+    /// not be exported, or shutdown() has not completed. Returns it once.
+    [[nodiscard]] std::optional<arn::core::Conversation> take_conversation();
 
     // ----- Event observation ------------------------------------------
 
-    /// Returns a non-owning pointer to the engine's event bus. The bus lives
-    /// for the engine's lifetime and is closed on shutdown.
     [[nodiscard]] EventBus* events() noexcept { return &events_; }
 
-    /// Convenience for short-lived synchronous consumers (tests, REPL).
-    /// Drains all currently pending events into the output vector and
-    /// returns the number drained.
+    /// Drains all currently pending events into `out`; returns the count.
     std::size_t drain_events(std::vector<EngineEvent>& out);
-
-    // ----- Introspection (rare; mostly for tests) ----------------------
 
     [[nodiscard]] const EngineConfig& config() const noexcept { return cfg_; }
 
 private:
-    // Worker thread entry point.
     void worker_main();
-
-    // Worker-side helpers (each runs on the worker thread).
     void worker_configure();
     void worker_handle_command(EngineCommand cmd);
     void worker_handle_prompt(const EngineCommandPrompt& cmd);
-    void worker_handle_answer(const EngineCommandAnswerConfirmation& cmd);
     void worker_reset_session();
+    void worker_export_conversation();
 
-    // Reads an API key from cfg_.secret_id via cfg_.secret_store, returns
-    // empty optional if the id is empty or the backend returned NotFound/
-    // Unsupported. Returns the key as an owned std::string.
     std::optional<std::string> fetch_api_key() const;
 
-    // Thread-safe cancel path. Reads the current AgentSession pointer via
-    // an atomic and calls cancel_active_request() if non-null.
-    void cross_thread_cancel_session();
-
-    // Thread-safe answer path. The worker thread is normally blocked inside
-    // ConfirmationGate::wait() and cannot drain its own command queue until
-    // the gate unblocks. Therefore submit_answer_confirmation forwards the
-    // answer directly to the gate via this method, then also enqueues a
-    // matching command so the worker can emit any error events (e.g. stale
-    // token) on the bus after the turn completes.
-    void cross_thread_answer(std::string token, bool approved);
-
-    // Event-bus push helper. Worker thread only.
-    // Note: not named `emit` because Qt's qobjectdefs.h defines `emit` as a
-    // preprocessor macro in some Qt builds, which would break compilation
-    // when this header is included in a Qt translation unit.
+    /// Worker thread / ARN Core callbacks: stamp the current turn id and push.
     void publish_event(EngineEvent ev);
 
     EngineConfig cfg_;
 
-    // Worker thread + lifecycle. running_ is the public flag.
     std::thread worker_;
     std::atomic<bool> running_{false};
     std::atomic<bool> shutdown_requested_{false};
+    std::atomic<bool> joined_{false};
 
-    // Pending commands. Mutex/condvar guarded.
     std::mutex cmd_mtx_;
     std::condition_variable cmd_cv_;
     std::vector<EngineCommand> cmd_queue_;
 
-    // The live AgentSession, owned exclusively by the worker thread.
-    // session_view_ is the atomic raw pointer used by cross-thread cancel
-    // (see docs in this header). The worker sets session_view_ after
-    // construction and clears it before destruction.
+    // Turn bookkeeping. last_turn_id_ is the last id handed out;
+    // cancel_through_ cancels every turn with id <= it. active_stop_ points at
+    // the running turn's stop_source (guarded by stop_mtx_).
+    std::atomic<std::uint64_t> last_turn_id_{0};
+    std::atomic<std::uint64_t> cancel_through_{0};
+    std::atomic<std::uint64_t> current_turn_{0};
+    std::mutex stop_mtx_;
+    std::stop_source* active_stop_{nullptr};
+
+    // Owned exclusively by the worker thread.
     std::unique_ptr<arn::core::AgentSession> session_;
-    std::atomic<arn::core::AgentSession*> session_view_{nullptr};
-
-    // Tool registry captured by AgentSession::set_tools. The session keeps
-    // a shared_ptr const; we hold the only mutable shared_ptr here.
     std::shared_ptr<arn::core::ToolRegistry> tools_;
-
-    // Demonstration note scratchpad owned by the engine (NOT long-term
-    // memory). MemoryNoteTool writes into this buffer so the confirmation
-    // flow has observable side-effects for tests.
     std::vector<std::string> scratchpad_;
+    bool provider_configured_{false};
 
-    // Confirmation gate. The worker publishes ConfirmationRequested from
-    // inside the gate.wait() lambda and blocks; the UI later calls
-    // gate.answer() through submit_answer_confirmation().
-    std::unique_ptr<class ApprovalBridge> approval_; // defined in .cpp
+    // Written by the worker before it exits, read after join (take_conversation).
+    std::optional<arn::core::Conversation> final_conversation_;
 
-    // Events emitted to the consumer thread.
+    std::unique_ptr<class ApprovalBridge> approval_; // defined in the .cpp
+
     EventBus events_;
 
-    // For tests/REPL: deterministic fake key used when cfg_.provider_override is set.
-    // Never logged. Never propagated into EngineEvent.
     static constexpr const char* kMockKey = "mock-key-not-a-real-credential";
+    static constexpr const char* kConversationId = "arnday-current";
 };
 
-// ApprovalBridge is declared in the .cpp file. The engine holds a unique
-// pointer to it. We declare an out-of-line method that the engine calls to
-// submit an answer to a pending confirmation request.
 class ApprovalBridge;
 
 } // namespace arnday

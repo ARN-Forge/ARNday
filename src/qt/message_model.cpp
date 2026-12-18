@@ -102,6 +102,28 @@ void ChatMessageModel::failAssistantMessage() {
     streaming_row_ = -1;
 }
 
+void ChatMessageModel::markExcluded(int row) {
+    if (row < 0 || row >= messages_.size()) return;
+    Message& m = messages_[row];
+    if (m.state == StateId::Excluded) return;
+    m.state = StateId::Excluded;
+    const QModelIndex idx = index(row);
+    emit dataChanged(idx, idx, { StateRole });
+}
+
+void ChatMessageModel::markAllExcluded() {
+    if (messages_.isEmpty()) return;
+    for (Message& m : messages_) {
+        if (m.state == StateId::Complete) m.state = StateId::Excluded;
+    }
+    emit dataChanged(index(0), index(static_cast<int>(messages_.size()) - 1), { StateRole });
+}
+
+ChatMessageModel::StateId ChatMessageModel::stateAt(int row) const {
+    if (row < 0 || row >= messages_.size()) return StateId::Failed;
+    return messages_[row].state;
+}
+
 QString ChatMessageModel::roleToString(RoleId r) {
     switch (r) {
     case RoleId::User:      return QStringLiteral("user");
@@ -116,6 +138,7 @@ QString ChatMessageModel::stateToString(StateId s) {
     case StateId::Streaming: return QStringLiteral("streaming");
     case StateId::Complete:  return QStringLiteral("complete");
     case StateId::Failed:    return QStringLiteral("failed");
+    case StateId::Excluded:  return QStringLiteral("excluded");
     }
     return QStringLiteral("complete");
 }

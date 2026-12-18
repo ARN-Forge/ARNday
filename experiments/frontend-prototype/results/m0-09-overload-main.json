@@ -1,0 +1,65 @@
+﻿{
+    "name":  "m0-09-overload-main",
+    "seconds":  90,
+    "script":  "speaking",
+    "query":  "ui=min\u0026motion=full\u0026quality=auto\u0026mode=main\u0026stress=15,40,60",
+    "page":  "index.html",
+    "samples":  62,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  371.33,
+                         "max":  379.4
+                     },
+    "privateMB":  {
+                      "last":  164.3,
+                      "first":  157.4,
+                      "max":  167.5,
+                      "avg":  162.77
+                  },
+    "privateByKindLast":  "browser=36;crashpad-handler=3.1;gpu-process=72.7;host=3.7;network=11.7;renderer=29.3;utility=7.7",
+    "cpuMachinePct":  {
+                          "avg":  3.65,
+                          "max":  7.03
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  29.18,
+                          "max":  56.3
+                      },
+    "gpu3dPct":  {
+                     "avg":  36.46,
+                     "max":  95.4
+                 },
+    "fps":  {
+                "avg":  56.63,
+                "min":  22.6
+            },
+    "drawnPerSecond":  57.09,
+    "frameP50Ms":  17.54,
+    "frameP95Ms":  20.12,
+    "frameP99Ms":  20.46,
+    "frameMaxMs":  100.2,
+    "longFramePct":  8.53,
+    "tiers":  "high,medium,low",
+    "tierChanges":  5,
+    "jsHeapMB":  {
+                     "last":  1.8,
+                     "first":  1.8
+                 },
+    "rttMs":  {
+                  "max":  21.06,
+                  "count":  89,
+                  "avg":  1.1
+              },
+    "milestonesMs":  {
+                         "exit":  90109,
+                         "navigation-completed":  809,
+                         "controller-ready":  579,
+                         "window-shown":  79,
+                         "display-refresh":  804,
+                         "navigate":  580,
+                         "first-frame":  804,
+                         "environment-ready":  99,
+                         "main-entered":  22
+                     }
+}

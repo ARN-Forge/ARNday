@@ -1,0 +1,65 @@
+﻿{
+    "name":  "m0-03-idle-motion-off",
+    "seconds":  60,
+    "script":  "idle",
+    "query":  "ui=min\u0026motion=off",
+    "page":  "index.html",
+    "samples":  47,
+    "warmupSeconds":  8,
+    "processes":  7,
+    "workingSetMB":  {
+                         "avg":  364.02,
+                         "max":  369.1
+                     },
+    "privateMB":  {
+                      "last":  159.2,
+                      "first":  158.5,
+                      "max":  159.6,
+                      "avg":  158.99
+                  },
+    "privateByKindLast":  "browser=36.9;crashpad-handler=3.4;gpu-process=65.6;host=3.7;network=12;renderer=30;utility=7.6",
+    "cpuMachinePct":  {
+                          "avg":  0.12,
+                          "max":  0.76
+                      },
+    "cpuOneCorePct":  {
+                          "avg":  0.92,
+                          "max":  6.1
+                      },
+    "gpu3dPct":  {
+                     "avg":  0,
+                     "max":  0
+                 },
+    "fps":  {
+                "avg":  0,
+                "min":  null
+            },
+    "drawnPerSecond":  0,
+    "frameP50Ms":  0,
+    "frameP95Ms":  0,
+    "frameP99Ms":  0,
+    "frameMaxMs":  0,
+    "longFramePct":  0,
+    "tiers":  "",
+    "tierChanges":  0,
+    "jsHeapMB":  {
+                     "last":  null,
+                     "first":  null
+                 },
+    "rttMs":  {
+                  "max":  1.42,
+                  "count":  59,
+                  "avg":  0.7
+              },
+    "milestonesMs":  {
+                         "exit":  60130,
+                         "navigation-completed":  720,
+                         "controller-ready":  525,
+                         "window-shown":  84,
+                         "display-refresh":  766,
+                         "navigate":  526,
+                         "first-frame":  765,
+                         "environment-ready":  104,
+                         "main-entered":  26
+                     }
+}
