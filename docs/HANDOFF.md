@@ -33,12 +33,84 @@ talking through a validated JSON protocol (**ShellBridge v1**).
 | M1 | Engine bug fixes B1–B7 (`tests/engine_m1_regression_test.cpp`, `engine_bridge_m1_test.cpp`) | done, accepted |
 | M2 | `arnday_shell` + ShellBridge v1 | done, accepted |
 | M3 | TS desktop UI: Chat/Settings, streaming, safe Markdown, Stop, confirmation cards, conversation snapshot/sync, write-only API keys | delivered; owner said they would accept it |
-| M4 | Voice layer | **not started — wait for the owner's M4 brief** |
+| M6 | Linux shell (WebKitGTK behind `IWebShell`) | **NEXT — assigned to the Linux agent (Claude Duet), see "M6 brief" below** |
+| M4 | Voice layer | not started — wait for the owner's M4 brief |
 | M5 | Companion / tray | planned |
-| M6 | Linux shell (WebKitGTK behind `IWebShell`) | planned, not implemented |
 | M7 | Retire the Qt GUI | planned, needs owner decision |
 
-Do not start M4 or later on your own; the owner gives a brief per stage.
+M6 was moved ahead of M4/M5 because the agent that continues the work runs on
+Linux and cannot build or run the Windows shell. Do not start M4, M5 or M7 on
+your own; the owner gives a brief per stage.
+
+## M6 brief — Linux shell (WebKitGTK)
+
+Goal: `arnday_shell` runs on Linux with the same ShellBridge v1, same
+frontend, same behaviour as on Windows. Everything below is a starting
+suggestion from the Windows-side author; it was **not** built or verified on
+Linux. Check each point against the code before relying on it.
+
+Environment: the working machine is Linux. The Windows shell
+(`src/shell/windows/`) can neither be built nor run there, and the owner will
+verify Windows later. Therefore: **do not break the Windows build**. Keep
+Windows-only code behind `if (WIN32)`, do not edit Windows files except for
+deliberate, minimal, clearly reported interface changes, and say in your final
+report exactly which Windows paths you touched and could not test.
+
+Starting points:
+
+1. **Does the platform-neutral part build and pass on Linux?** Build
+   `arn-core` (sibling checkout), `arnday_core`, `arnday_engine`,
+   `arnday_shellbridge` and run `shell_protocol_test`, `shell_bridge_test`,
+   `shell_transcript_test` etc. with `-DARNDAY_BUILD_QT_GUI=OFF`. Fix only real
+   portability problems and report them. Some of the CMake (OpenSSL DLL
+   deployment, `if (WIN32 ...)` test blocks) assumes Windows.
+2. **`IWebShell` implementation** (`include/arnday/shell/web_shell.hpp`):
+   add `src/shell/linux/webkitgtk_shell.*` (GTK 4 + WebKitGTK 6.0, or GTK 3 +
+   WebKitGTK 4.1 if 6.0 is unavailable — decide and document why). Page →
+   host through a `WebKitUserContentManager` script-message handler, host →
+   page through `webkit_web_view_evaluate_javascript` (JSON must be passed as
+   data, never concatenated into script text without escaping). `wake()` is the
+   only thread-safe call: use `g_idle_add`/`g_main_context_invoke` with
+   coalescing. Keep the callbacks' contract (`on_message`, `on_pump`,
+   `on_navigation_starting`, `on_navigation_completed`, `on_closing`) and wipe
+   the message buffer after `on_message` (it may carry an API key).
+3. **Origin.** Windows maps `https://shell.arnday.example` to the frontend
+   folder. On WebKitGTK use a custom URI scheme or equivalent that serves only
+   the frontend folder (no path traversal, nothing outside it). The bridge
+   drops messages from a foreign origin without any reply, so the allowed
+   origin must be configurable per platform rather than hard-coded
+   (`kShellOrigin` in `shell_app.hpp`). Keep the strict CSP; adjust it only as
+   far as the new scheme requires and say so.
+4. **Interface wrinkles.** `WebShellConfig` uses `std::wstring` for title,
+   host and start page, which is awkward on Linux. Prefer a small, additive
+   change that leaves the Windows code compiling (e.g. UTF-8 strings or
+   conversion helpers), not a rewrite.
+5. **Frontend transport.** `shell/frontend/src/transport.ts` selects between
+   WebView2 and the in-page mock. Add the WebKitGTK transport (same
+   `postMessage`/message-event semantics, same validation). The frontend tests
+   (`npm run check`) must keep passing, and the production bundle must still
+   contain no mock backend and no HTML-string/`eval` sink.
+6. **Secret store.** `src/platform/stub/secret_store_stub.cpp` returns
+   `Unsupported` on Linux. Implement a libsecret backend (Secret Service API)
+   behind `ISecretStore`, keep the "never fall back to plaintext" rule, and
+   keep `Unsupported` where no Secret Service is available. Test with fake
+   dummy keys only. The write-only API-key flow (M3) must work end to end.
+7. **Settings/config directory** on Linux (`platform_services.cpp`): XDG
+   (`$XDG_CONFIG_HOME`/`~/.config/ARNday`); web profile under
+   `$XDG_DATA_HOME`/`~/.local/share/ARNday`. Never inside the program folder.
+8. **CMake.** Replace the Windows-only guard on `ARNDAY_BUILD_SHELL` with
+   per-platform selection (WebView2 on Windows, WebKitGTK on Linux via
+   `pkg-config`). A Windows configure with the same options as before must give
+   the same targets.
+9. **End-to-end.** Mirror `tests/shell_e2e_main.cpp` for Linux (headless, e.g.
+   under `xvfb-run`, if the environment allows). If a real display is not
+   available, say so; do not claim e2e passed without running it.
+
+Done means: Linux build of `arnday_shell` runs the chat UI against the mock
+provider; all platform-neutral tests and the frontend `npm run check` pass on
+Linux; the libsecret backend round-trips a fake key; `docs/shell.md` gets a
+Linux section; the final report lists what was run, what was not, and which
+Windows files were touched.
 
 ## Repository map
 
@@ -55,7 +127,7 @@ Do not start M4 or later on your own; the owner gives a brief per stage.
 
 ## Building
 
-Prerequisites: Windows, Visual Studio 2022+ (MSVC, C++23), CMake ≥ 3.20,
+Prerequisites (Windows): Visual Studio 2022+ (MSVC, C++23), CMake ≥ 3.20,
 OpenSSL, Node.js ≥ 22.18, WebView2 Runtime. Qt is only needed for `arnday_gui`
 (`-DARNDAY_BUILD_QT_GUI=OFF` skips it).
 
@@ -77,6 +149,10 @@ Details (WebView2 SDK options, soak test, run flags) are in `docs/shell.md`.
 This handoff did not re-run the build or tests: run them first and treat any
 failure as a pre-existing state to report, not to hide.
 
+Linux build (M6, untested by the author): same shape with `-DARNDAY_BUILD_QT_GUI=OFF`;
+until the WebKitGTK shell exists only the platform-neutral targets and tests
+and the frontend can be built there.
+
 ## Rules for working on this project
 
 * Backend-observed truth only: the UI must not invent timestamps or state.
@@ -91,6 +167,7 @@ failure as a pre-existing state to report, not to hide.
 * Never use a `.local` virtual host name in WebView2 (+~1.85 s start via mDNS).
   Continuous 60 fps animation in Chromium costs ~45% of a core, so idle must cap
   FPS or pause.
+* Commits and pushes: only when the owner asks. Report what you changed.
 * Do not modify ARN Core. Do not touch the Qt bridge for refactors without its
   own regression run.
 * Report test results honestly, including what was not run.
