@@ -132,8 +132,14 @@ OpenSSL, Node.js ≥ 22.18, WebView2 Runtime. Qt is only needed for `arnday_gui`
 (`-DARNDAY_BUILD_QT_GUI=OFF` skips it).
 
 **ARN Core is required as a sibling checkout** at `../arn-core` (or an installed
-`arn_core 0.1.0` package, or `-DARNDAY_ARN_CORE_DIR=...`). Clone it next to this
-repo first.
+`arn_core 0.1.0` package, or `-DARNDAY_ARN_CORE_DIR=...`). ARNday needs ARN Core
+changes that are **not on `main`** of `ARN-Forge/arn-core`: use the branch
+**`wip/arnday-core-changes`** (it contains the new headers such as `error.hpp`,
+`persistence/conversation_store.hpp`, `provider/chat_model_provider.hpp`,
+`tool/tool_permissions.hpp`, merged with the current `origin/main`).
+`git clone -b wip/arnday-core-changes https://github.com/ARN-Forge/arn-core.git ../arn-core`.
+It is a work-in-progress snapshot that was not reviewed as a whole; report any
+failure in it rather than patching around it silently.
 
 ```bat
 cd shell\frontend
