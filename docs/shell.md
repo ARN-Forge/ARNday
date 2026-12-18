@@ -1,7 +1,8 @@
-# ARNday shell (M2 + M3): C++23 + WebView2 + TypeScript
+# ARNday shell (M2 + M3 + M6): C++23 + WebView2 / WebKitGTK + TypeScript
 
 `arnday_shell` is the new ARNday window: a native C++23 executable that hosts
-the TypeScript frontend in Microsoft Edge WebView2 and drives the existing
+the TypeScript frontend in Microsoft Edge WebView2 (Windows) or WebKitGTK
+(Linux, M6) and drives the existing
 backend (`AssistantEngine`) through **ShellBridge v1**. It does not use Qt.
 The Qt GUI (`arnday_gui`) is unchanged and still builds.
 
@@ -10,9 +11,10 @@ with safe Markdown, Stop, New chat, confirmation cards, a conversation
 snapshot that survives page reloads and renderer crashes, and write-only API
 key entry.
 
-Windows only for now. The platform seam is `arnday::shell::IWebShell`
-(`include/arnday/shell/web_shell.hpp`); a WebKitGTK implementation for Linux
-is planned but **not implemented**.
+The platform seam is `arnday::shell::IWebShell`
+(`include/arnday/shell/web_shell.hpp`): WebView2 on Windows, GTK 4 +
+WebKitGTK 6.0 on Linux (see [Linux (M6)](#linux-m6-gtk-4--webkitgtk-60)).
+macOS has no shell yet.
 
 ## Layout
 
@@ -25,9 +27,13 @@ src/shell/              protocol.cpp, shell_bridge.cpp, transcript.cpp  (library
 src/shell/windows/      webview2_shell.*  IWebShell on WebView2
                         shell_app.*       one window + one bridge + one engine (shared with the e2e test)
                         main.cpp          arnday_shell.exe
+src/shell/linux/        webkitgtk_shell.* IWebShell on GTK 4 + WebKitGTK 6.0 (M6)
+                        shell_app.*       one window + one bridge + one engine (shared with the e2e test)
+                        main.cpp          arnday_shell (Linux)
+src/platform/linux/     secret_store_libsecret.cpp  Secret Service backend of ISecretStore (M6)
 shell/frontend/         TypeScript frontend (npm project)
   src/                  protocol.ts     envelope + inbound validation (incl. snapshot items)
-                        transport.ts    WebView2 / in-page mock transport
+                        transport.ts    WebView2 / WebKitGTK / in-page mock transport
                         shellbridge.ts  request/response, events, seq (stale + gap detection)
                         state.ts        turn state machine
                         conversation.ts ConversationStore (live events + snapshot restore)
@@ -40,9 +46,13 @@ shell/frontend/         TypeScript frontend (npm project)
   tests/                node --test suites (happy-dom for the DOM tests)
 cmake/ArndayWebView2.cmake   explicit WebView2 SDK dependency
 tests/shell_protocol_test.cpp, shell_bridge_test.cpp, shell_transcript_test.cpp, shell_e2e_main.cpp
+tests/shell_e2e_linux.cpp, webkitgtk_shell_test.cpp, run_with_test_keyring.sh   (Linux, M6)
 ```
 
 ## Building
+
+The steps below are for Windows; Linux is under
+[Linux (M6)](#linux-m6-gtk-4--webkitgtk-60).
 
 Requirements: Visual Studio 2022+/2026 (MSVC, C++23), CMake ≥ 3.20, OpenSSL (as
 for ARN Core), Node.js ≥ 22.18 for the frontend, and the **WebView2 Runtime**
@@ -107,6 +117,128 @@ because its copy also contains the self-test page.
 * One engine per process; the Qt GUI is a separate process with its own engine.
 * The conversation shown in the window lives as long as the process (M3 adds
   no history persistence). A page reload or renderer crash loses nothing.
+
+## Linux (M6): GTK 4 + WebKitGTK 6.0
+
+The same frontend, ShellBridge and engine as on Windows; only the window and
+web view (`src/shell/linux/webkitgtk_shell.*`) and the secret store
+(`src/platform/linux/secret_store_libsecret.cpp`) are Linux-specific.
+
+### Why GTK 4 + WebKitGTK 6.0
+
+WebKitGTK 6.0 is the current API (GTK 3 + WebKitGTK 4.1 is the legacy one)
+and the one distributions keep updating. It also gives a per-view
+`WebKitNetworkSession`, which keeps the profile and cache in ARNday's own
+folders. Tested with WebKitGTK 2.52.6 and GTK 4.14.5 (Ubuntu 24.04).
+
+### Building and testing
+
+```sh
+# Debian / Ubuntu 24.04
+sudo apt install build-essential cmake ninja-build pkg-config libssl-dev \
+                 libwebkitgtk-6.0-dev libgtk-4-dev libsecret-1-dev
+# for the tests: a virtual display and a throwaway keyring
+sudo apt install xvfb dbus gnome-keyring
+
+cd shell/frontend && npm ci && npm run check && cd ../..
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DARNDAY_BUILD_SHELL=ON -DARNDAY_BUILD_QT_GUI=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/arnday_shell [--devtools] [--log shell.jsonl]
+```
+
+* Tested with GCC 13.3. Clang 18 cannot build ARN Core with libstdc++ 13
+  (`std::expected` is not available to it); the Linux-specific files compile
+  cleanly with both under `-Wall -Wextra -Wpedantic`.
+* Needs the `wip/arnday-core-changes` branch of ARN Core (or a later `main`):
+  `main` at `af15723` lacks headers ARNday uses.
+* The tests that need a display (`arnday_webkitgtk_shell`, `arnday_shell_e2e`)
+  run under `xvfb-run` automatically when it is installed; without a display
+  they report SKIPPED (exit code 77).
+* The frontend is copied next to the executables in a post-build step, which
+  runs only when that executable is linked again. After a frontend-only change,
+  delete the executable (or touch a C++ source) before building.
+* `ARNDAY_USE_LIBSECRET=OFF` builds the stub secret store instead (every call
+  `Unsupported`, keys cannot be saved).
+
+Soak run: `ARNDAY_E2E_SOAK=200 xvfb-run -a build/shell_e2e/arnday_shell_e2e_test`.
+
+### Runtime on Linux
+
+* Origin: `arnday://shell.arnday.example`. A custom URI scheme serves files
+  from the `frontend` folder only (no `..`, no symlinks out of it, no
+  backslashes or NUL, GET only), with `X-Content-Type-Options: nosniff`,
+  `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. The scheme is
+  registered as secure, so the page is a secure context and `script-src 'self'`
+  in the shipped CSP works unchanged.
+* Page → host: `window.webkit.messageHandlers.arnday.postMessage(object)`;
+  the host reads it as JSON (`jsc_value_to_json`) and passes it with the
+  page's URI to ShellBridge, which checks the origin as on Windows.
+* Host → page: the host calls a fixed function with the JSON **as an
+  argument** (never pasted into script text), which dispatches the parsed
+  value as the `arnday-host-message` window event.
+  `WebKitGtkTransport` (`transport.ts`) listens for it; the page picks
+  WebView2, then WebKitGTK, and outside both the mock (dev bundle only).
+* Navigation: only the shell origin; new windows, foreign frames and
+  top-level navigations are refused (counted as blocked navigations),
+  downloads cancelled, permission requests (camera, location, notifications,
+  ...) denied, file choosers, script dialogs, fullscreen and the context menu
+  (except with `--devtools`) refused. No clipboard access from script, no
+  file URL access, no WebRTC, media stream or EME.
+* Web process crash: the page is reloaded and the bridge restores it from the
+  conversation snapshot, as on Windows (checked by hand under xvfb: the web
+  process killed with SIGKILL after a chat turn, the page came back with the
+  conversation; not part of the automated tests).
+* Closing: the window, SIGTERM and SIGINT all take the same path (backend
+  stopped first, then the view). WebKit's helper processes (network process,
+  web process in its bubblewrap sandbox) are gone about 80–170 ms after the
+  window closes; the e2e test checks that none are left.
+* Paths (XDG; the folder name is lowercase `arnday`, as `PlatformServices`
+  already used before M6):
+  * settings: `${XDG_CONFIG_HOME:-~/.config}/arnday/settings.json` (shared
+    with the Qt GUI),
+  * web view data: `${XDG_DATA_HOME:-~/.local/share}/arnday/webkitgtk`,
+  * web view cache: `${XDG_CACHE_HOME:-~/.cache}/arnday/webkitgtk`,
+  * both created with mode 0700. Persistent HTTP credential storage is off.
+* API keys: the freedesktop Secret Service through libsecret (GNOME Keyring,
+  KWallet's Secret Service, KeePassXC, ...). One item per secret id in the
+  default collection, under the schema `org.arnforge.ARNday.Secret` with the
+  attribute `arnday-id`. An empty value deletes the item. Without a session
+  bus, or with no service for `org.freedesktop.secrets`, every call reports
+  `Unsupported` and the page shows that the key cannot be saved; there is no
+  plaintext fallback. A locked keyring is unlocked by the Secret Service's own
+  prompt.
+
+### Tests on Linux
+
+* `arnday_webkitgtk_shell`: path resolution and origin checks without a
+  display; under xvfb a real window checks origin, secure context, CSP with
+  the custom scheme, byte-identical echo of a tricky string, refused traversal
+  and symlink resources, refused window.open / foreign iframe / top-level
+  navigation, reload, `wake()` from another thread (2000 calls coalesce into
+  a few pumps on the UI thread) and a clean close from another thread; then
+  the real production `dist/` page sends `app.ready` over WebKitGTK.
+* `arnday_secret_store_libsecret`: a fake key round-trips through a
+  throwaway gnome-keyring in a private D-Bus session and a temporary HOME
+  (`tests/run_with_test_keyring.sh`; never the user's keyring), plus replace,
+  empty value, non-ASCII id and value, and no value in `last_error()`.
+* `arnday_secret_store_no_bus`: with no reachable session bus every write
+  reports `Unsupported`.
+* `arnday_shell_e2e`: the Windows e2e scenario unchanged (real app UI, real
+  ShellBridge and engine, scripted model, reload mid-confirmation, Settings,
+  write-only API key, protocol rejections, clean exit, no leftover helper
+  processes).
+
+### Known differences from Windows
+
+* `sessionStorage` written right before a navigation can be lost under load:
+  WebKit may start the next page in a new web process. The app does not use
+  web storage; the e2e self-test passes its state in the URL fragment instead.
+* `performance.memory` does not exist in WebKit, so the soak report shows the
+  JS heap as -1.
+* Startup under xvfb in a container: window ~110 ms, page loaded ~470 ms,
+  `app.ready` ~440 ms after process start.
 
 ## ShellBridge v1 in one page
 

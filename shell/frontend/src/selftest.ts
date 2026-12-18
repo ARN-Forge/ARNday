@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // selftest.ts — end-to-end scenario run by the arnday_shell_e2e test host
-// (M3). It mounts the REAL app UI (App: chat + settings) on the REAL WebView2
-// transport against the REAL C++ ShellBridge + AssistantEngine, and drives it
+// (M3). It mounts the REAL app UI (App: chat + settings) on the REAL native
+// transport (WebView2 or WebKitGTK) against the REAL C++ ShellBridge + AssistantEngine, and drives it
 // through the DOM like a user. Only the model is scripted by the host:
 //   turn 1 "hello"              -> "Hello from the **ARNday** shell."
 //   turn 2 (Stop)               -> cancelled while the model is working
@@ -15,13 +15,16 @@
 // switching, protocol rejections, and the report (selftest.report), after
 // which the host closes the window and checks the clean exit.
 //
-// Step results survive the reload in sessionStorage (test page only; it never
-// holds a key).
+// Step results survive the reload in the URL fragment of the reloaded page
+// (test page only; it never holds a key). Not sessionStorage: WebKitGTK may
+// start the reloaded page in a new web process, and under load a write made
+// right before the navigation can reach storage after the new page has read
+// it (seen in the Linux e2e under parallel runs).
 
 import { App } from './app.ts';
 import type { EventType } from './protocol.ts';
 import { CommandError, ShellBridgeClient } from './shellbridge.ts';
-import { WebView2Transport, webView2Api, type Transport } from './transport.ts';
+import { nativeTransport, type Transport, type TransportName } from './transport.ts';
 
 /** Must match tests/shell_e2e_main.cpp (the host checks it never leaks). */
 const TEST_KEY = 'sk-e2e-test-0123456789abcdef';
@@ -37,12 +40,13 @@ const log = (line: string): void => {
 
 /** Records every raw message in both directions (to prove what was / was not sent). */
 class TapTransport implements Transport {
-    readonly name = 'webview2' as const;
+    readonly name: TransportName;
     readonly inbound: unknown[] = [];
     readonly outbound: unknown[] = [];
     private readonly inner: Transport;
     constructor(inner: Transport) {
         this.inner = inner;
+        this.name = inner.name;
     }
     send(message: object): void {
         this.outbound.push(JSON.parse(JSON.stringify(message)) as unknown);
@@ -68,28 +72,42 @@ const expect = (cond: boolean, what: string): void => {
     if (!cond) throw new Error(what);
 };
 
-function loadSaved(): Saved | null {
+/** Navigate to `url` with `state` in its fragment (read back by takeState). */
+function replaceWithState(url: string, state: unknown): void {
+    location.replace(`${url}#${STATE_KEY}=${encodeURIComponent(JSON.stringify(state))}`);
+}
+
+/** The state passed by replaceWithState, then drops it from the address. */
+function takeState<T>(): T | null {
+    const prefix = `#${STATE_KEY}=`;
+    const hash = location.hash;
+    if (!hash.startsWith(prefix)) return null;
+    history.replaceState(null, '', location.pathname + location.search);
     try {
-        const raw = sessionStorage.getItem(STATE_KEY);
-        return raw ? JSON.parse(raw) as Saved : null;
+        return JSON.parse(decodeURIComponent(hash.slice(prefix.length))) as T;
     } catch {
         return null;
     }
 }
 
+function loadSaved(): Saved | null {
+    return takeState<Saved>();
+}
+
 async function run(): Promise<void> {
-    const api = webView2Api();
+    const native = nativeTransport();
     const mount = document.getElementById('app');
-    if (!api || !mount) {
-        log('Not running inside WebView2.');
+    if (!native || !mount) {
+        log('Not running inside the native shell (WebView2 or WebKitGTK).');
         return;
     }
     const afterReload = new URLSearchParams(location.search).get('phase') === 'after-reload';
     const soak = Number(new URLSearchParams(location.search).get('soak') ?? '0');
-    if (soak > 0) return runSoak(api, mount, soak, afterReload);
+    if (soak > 0) return runSoak(native, mount, soak, afterReload);
     const saved = afterReload ? loadSaved() : null;
     const steps: Step[] = saved?.steps ?? [];
-    const tap = new TapTransport(new WebView2Transport(api));
+    let pendingState: Saved | null = null;
+    const tap = new TapTransport(native);
     const bridge = new ShellBridgeClient(tap, 15_000);
     const app = new App(document, mount, bridge, { schedule: (fn) => setTimeout(fn, 0) });
     const ctl = app.controller;
@@ -166,14 +184,16 @@ async function run(): Promise<void> {
             const card = cards()[0]!;
             const buttons = [...card.querySelectorAll('button')];
             expect(buttons.length === 2 && buttons.every((b) => !b.disabled), 'Approve/Reject enabled');
-            expect(answers().includes('Let me note that.'), 'text before the tool call shown');
+            // Streamed text is drawn on the next frame (chat.ts flush) while the
+            // card is added at once, so the text may trail the card by a frame.
+            await until(() => answers().includes('Let me note that.'), 'text before the tool call shown', 2000);
             expect(store.phase === 'waiting_confirmation', `phase ${store.phase}`);
             const s: Saved = { steps, reloadAt: Date.now(), pendingCard: store.pendingConfirmation ?? '', turn3: store.activeTurn ?? 0 };
-            sessionStorage.setItem(STATE_KEY, JSON.stringify(s));
+            pendingState = s;
             return `pending ${s.pendingCard} — reloading`;
         });
         log('reloading…');
-        location.replace('selftest.html?phase=after-reload');
+        replaceWithState('selftest.html?phase=after-reload', pendingState ?? { steps, reloadAt: Date.now(), pendingCard: '', turn3: 0 });
         return;
     }
 
@@ -344,7 +364,7 @@ async function run(): Promise<void> {
     });
 
     try {
-        sessionStorage.removeItem(STATE_KEY);
+        sessionStorage.removeItem(STATE_KEY);   // left by older builds of this page
     } catch {
         // ignore
     }
@@ -367,13 +387,13 @@ function heapMb(): number {
 }
 const nodeCount = (): number => document.getElementsByTagName('*').length;
 
-async function runSoak(api: NonNullable<ReturnType<typeof webView2Api>>, mount: HTMLElement, n: number, afterReload: boolean): Promise<void> {
-    const bridge = new ShellBridgeClient(new WebView2Transport(api), 30_000);
+async function runSoak(native: Transport, mount: HTMLElement, n: number, afterReload: boolean): Promise<void> {
+    const bridge = new ShellBridgeClient(native, 30_000);
     const app = new App(document, mount, bridge, { schedule: (fn) => requestAnimationFrame(() => fn()) });
     const store = app.controller.store;
     const chat = app.chat;
     let saved: SoakSaved = { turns: 0, items: 0, reloadAt: 0, metrics: {}, turnMs: [] };
-    if (afterReload) saved = (JSON.parse(sessionStorage.getItem(STATE_KEY) ?? 'null') as SoakSaved | null) ?? saved;
+    if (afterReload) saved = takeState<SoakSaved>() ?? saved;
     const errors: string[] = [];
     const t0 = performance.now();
     await app.start();
@@ -429,8 +449,7 @@ async function runSoak(api: NonNullable<ReturnType<typeof webView2Api>>, mount: 
         saved.reloadAt = Date.now();
         saved.metrics = m;
         if (errors.length) saved.metrics.errors_before_reload = errors.length;
-        sessionStorage.setItem(STATE_KEY, JSON.stringify(saved));
-        location.replace(`selftest.html?soak=${n}&phase=after-reload`);
+        replaceWithState(`selftest.html?soak=${n}&phase=after-reload`, saved);
         return;
     }
     const before = store.conversationId;
@@ -446,7 +465,6 @@ async function runSoak(api: NonNullable<ReturnType<typeof webView2Api>>, mount: 
     m.invalid_inbound = bridge.invalidMessages;
     m.gaps = bridge.gaps;
     if ((saved.metrics.errors_before_reload ?? 0) > 0) errors.push('errors before the reload');
-    sessionStorage.removeItem(STATE_KEY);
     const ok = errors.length === 0 && saved.turns === n;
     await bridge.request('selftest.report', {
         ok, summary: `soak: ${saved.turns}/${n} turns, ${errors.length} errors`, details: { metrics: m, errors },

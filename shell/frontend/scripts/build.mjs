@@ -1,10 +1,10 @@
 // Builds the shell frontend.
-//   node scripts/build.mjs        -> dist/          production: WebView2 transport only,
+//   node scripts/build.mjs        -> dist/          production: native shell transports only,
 //                                                   mock backend compiled out
 //                                 -> dist-selftest/ the e2e self-test page (test builds copy
 //                                                   it next to dist; never shipped)
 //   node scripts/build.mjs --dev  -> dist-dev/      development: falls back to the in-page
-//                                                   mock backend outside WebView2
+//                                                   mock backend outside the native shell
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ await mkdir(out, { recursive: true });
 const common = {
     bundle: true,
     format: 'iife',
-    target: ['chrome110'],          // WebView2 is Chromium-based
+    target: ['chrome110', 'safari16'], // WebView2 (Chromium) and WebKitGTK (WebKit)
     minify: !dev,
     sourcemap: dev,
     legalComments: 'none',

@@ -337,10 +337,16 @@ export class SettingsView {
             ['ARNday', this.info?.app.version ?? '—'],
             ['ARN Core', this.info?.core_version ?? '—'],
             ['Protocol', this.info ? `ShellBridge v${this.info.protocol_version}` : '—'],
-            ['Connection', this.ctl.bridge.transportName === 'webview2' ? 'WebView2' : 'In-page mock (development)'],
+            ['Connection', connectionLabel(this.ctl.bridge.transportName)],
         ];
         this.about.replaceChildren(...rows.flatMap(([k, v]) => [el(d, 'dt', '', k), el(d, 'dd', '', v)]));
     }
+}
+
+function connectionLabel(transport: string): string {
+    if (transport === 'webview2') return 'WebView2';
+    if (transport === 'webkitgtk') return 'WebKitGTK';
+    return 'In-page mock (development)';
 }
 
 const KEY_ERRORS: Record<string, string> = {

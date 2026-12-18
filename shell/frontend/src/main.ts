@@ -2,21 +2,22 @@
 //
 // main.ts — ARNday shell page (M3).
 //
-// Production bundle (npm run build): talks to the C++ backend through
-// WebView2 only; the mock backend is compiled out (__ARNDAY_MOCK__ = false).
-// Development bundle (npm run build:dev): outside WebView2 it falls back to
+// Production bundle (npm run build): talks to the C++ backend through the
+// native shell only (WebView2 on Windows, WebKitGTK on Linux); the mock backend
+// is compiled out (__ARNDAY_MOCK__ = false).
+// Development bundle (npm run build:dev): outside the shell it falls back to
 // the in-page MockBackend so the UI can be worked on in a normal browser.
 
 import { App } from './app.ts';
 import { MockBackend } from './mock-backend.ts';
 import { ShellBridgeClient } from './shellbridge.ts';
-import { MockTransport, WebView2Transport, webView2Api, type Transport } from './transport.ts';
+import { MockTransport, nativeTransport, type Transport } from './transport.ts';
 
 declare const __ARNDAY_MOCK__: boolean;
 
 function pickTransport(): Transport | null {
-    const api = webView2Api();
-    if (api) return new WebView2Transport(api);
+    const native = nativeTransport();
+    if (native) return native;
     if (__ARNDAY_MOCK__) return new MockTransport(new MockBackend({ chunkDelayMs: 30 }));
     return null;
 }

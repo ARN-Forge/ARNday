@@ -33,7 +33,7 @@ talking through a validated JSON protocol (**ShellBridge v1**).
 | M1 | Engine bug fixes B1–B7 (`tests/engine_m1_regression_test.cpp`, `engine_bridge_m1_test.cpp`) | done, accepted |
 | M2 | `arnday_shell` + ShellBridge v1 | done, accepted |
 | M3 | TS desktop UI: Chat/Settings, streaming, safe Markdown, Stop, confirmation cards, conversation snapshot/sync, write-only API keys | delivered; owner said they would accept it |
-| M6 | Linux shell (WebKitGTK behind `IWebShell`) | **NEXT — assigned to the Linux agent (Claude Duet), see "M6 brief" below** |
+| M6 | Linux shell (WebKitGTK behind `IWebShell`) | delivered on Linux by the Linux agent (Claude Duet), waits for the owner's review and a Windows re-run; see "M6 result" below and `docs/shell.md` → Linux |
 | M4 | Voice layer | not started — wait for the owner's M4 brief |
 | M5 | Companion / tray | planned |
 | M7 | Retire the Qt GUI | planned, needs owner decision |
@@ -112,12 +112,33 @@ Linux; the libsecret backend round-trips a fake key; `docs/shell.md` gets a
 Linux section; the final report lists what was run, what was not, and which
 Windows files were touched.
 
+## M6 result (2026-12-18)
+
+* GTK 4 + WebKitGTK 6.0 shell (`src/shell/linux/`), origin
+  `arnday://shell.arnday.example` (custom scheme, registered secure; the
+  shipped CSP is unchanged), `WebKitGtkTransport` in the frontend, libsecret
+  secret store (`src/platform/linux/`), Linux e2e under `xvfb-run`.
+* Needs ARN Core's `wip/arnday-core-changes` branch (or a later `main`).
+* Run on Ubuntu 24.04, GCC 13.3: all 17 CTest tests pass (shell built with
+  `-DARNDAY_BUILD_QT_GUI=OFF`), `npm run check` passes, the e2e passes 20/20
+  under four parallel runs, the 200-turn soak passes.
+* Not run: the Windows build and tests (no Windows machine); the Qt GUI on
+  Linux (Ubuntu 24.04 has Qt 6.4, the project needs 6.5); Clang (Clang 18
+  cannot build ARN Core with libstdc++ 13).
+* Shared files changed that Windows also builds: `CMakeLists.txt`,
+  `include/arnday/shell/web_shell.hpp` (one additive field, `cache_dir`),
+  `tests/secret_store_test.cpp` (GCC compile fix + Linux-only checks behind
+  environment variables), `shell/frontend/src/selftest.ts` (state across the
+  reload in the URL fragment; waits a frame for streamed text). No file under
+  `src/shell/windows/` or `src/platform/windows/` was changed.
+
 ## Repository map
 
 * `include/arnday/`, `src/engine`, `src/tools`, `src/platform` — backend
   (`AssistantEngine`, event bus, tools, settings, secret store).
 * `include/arnday/shell/`, `src/shell/` — ShellBridge v1, transcript, `IWebShell`
-  seam; `src/shell/windows/` — WebView2 host and `arnday_shell.exe`.
+  seam; `src/shell/windows/` — WebView2 host and `arnday_shell.exe`;
+  `src/shell/linux/` — WebKitGTK host and `arnday_shell` (M6).
 * `shell/frontend/` — TypeScript frontend (npm project, own tests).
 * `src/qt/`, `src/qml/` — the Qt GUI (kept working).
 * `experiments/frontend-prototype/` — M0 prototype and measurement results.
@@ -155,9 +176,9 @@ Details (WebView2 SDK options, soak test, run flags) are in `docs/shell.md`.
 This handoff did not re-run the build or tests: run them first and treat any
 failure as a pre-existing state to report, not to hide.
 
-Linux build (M6, untested by the author): same shape with `-DARNDAY_BUILD_QT_GUI=OFF`;
-until the WebKitGTK shell exists only the platform-neutral targets and tests
-and the frontend can be built there.
+Linux build (M6): see `docs/shell.md` → "Linux (M6)" for packages and
+commands (`-DARNDAY_BUILD_SHELL=ON -DARNDAY_BUILD_QT_GUI=OFF`, tests under
+`xvfb-run`).
 
 ## Rules for working on this project
 

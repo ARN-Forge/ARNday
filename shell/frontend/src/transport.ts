@@ -2,14 +2,19 @@
 //
 // transport.ts — how JSON messages travel between the page and the backend.
 //
-//   WebView2Transport : window.chrome.webview (production, inside arnday_shell)
-//   MockTransport     : an in-page fake backend (browser development and tests)
+//   WebView2Transport  : window.chrome.webview (production, Windows arnday_shell)
+//   WebKitGtkTransport : window.webkit.messageHandlers.arnday plus the
+//                        'arnday-host-message' window event (production, Linux
+//                        arnday_shell, see src/shell/linux/webkitgtk_shell.cpp)
+//   MockTransport      : an in-page fake backend (browser development and tests)
 //
 // The transport only moves plain objects; validation is done by shellbridge.ts
 // (inbound) and by the C++ ShellBridge (outbound commands).
 
+export type TransportName = 'webview2' | 'webkitgtk' | 'mock';
+
 export interface Transport {
-    readonly name: 'webview2' | 'mock';
+    readonly name: TransportName;
     send(message: object): void;
     onMessage(handler: (raw: unknown) => void): void;
 }
@@ -41,6 +46,52 @@ export class WebView2Transport implements Transport {
     onMessage(handler: (raw: unknown) => void): void {
         this.api.addEventListener('message', (e) => handler(e.data));
     }
+}
+
+/** Script message handler registered by the Linux shell (WebKitGTK). */
+interface WebKitGtkHandler {
+    postMessage(message: unknown): void;
+}
+
+/** Name of the window event the Linux shell dispatches; detail = parsed JSON. */
+export const WEBKITGTK_HOST_EVENT = 'arnday-host-message';
+
+export function webKitGtkApi(): WebKitGtkHandler | null {
+    const w = globalThis as unknown as { webkit?: { messageHandlers?: { arnday?: WebKitGtkHandler } } };
+    const h = w.webkit?.messageHandlers?.arnday;
+    return h && typeof h.postMessage === 'function' ? h : null;
+}
+
+export class WebKitGtkTransport implements Transport {
+    readonly name = 'webkitgtk' as const;
+    private readonly handler: WebKitGtkHandler;
+    private readonly target: EventTarget;
+
+    constructor(handler: WebKitGtkHandler, target: EventTarget = globalThis) {
+        this.handler = handler;
+        this.target = target;
+    }
+
+    send(message: object): void {
+        // WebKit serializes the object to JSON for the C++ side
+        // (jsc_value_to_json); the C++ ShellBridge re-validates everything.
+        this.handler.postMessage(message);
+    }
+
+    onMessage(handler: (raw: unknown) => void): void {
+        // The host calls a fixed function with the JSON string as an argument
+        // and dispatches the parsed value as this event's detail.
+        this.target.addEventListener(WEBKITGTK_HOST_EVENT, (e) => handler((e as CustomEvent<unknown>).detail));
+    }
+}
+
+/** The transport of the native shell the page runs in, or null outside one. */
+export function nativeTransport(): Transport | null {
+    const wv2 = webView2Api();
+    if (wv2) return new WebView2Transport(wv2);
+    const gtk = webKitGtkApi();
+    if (gtk) return new WebKitGtkTransport(gtk);
+    return null;
 }
 
 /** The backend side of a MockTransport. */

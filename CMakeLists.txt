@@ -93,11 +93,23 @@ if (WIN32)
 endif()
 
 # -----------------------------------------------------------------------------
-# Secret store backend — Windows Credential Manager or stub.
+# Secret store backend — Windows Credential Manager, the Secret Service via
+# libsecret on Linux, or the stub (every call Unsupported; never plaintext).
 # -----------------------------------------------------------------------------
+if (UNIX AND NOT APPLE)
+    option(ARNDAY_USE_LIBSECRET
+        "Linux: store API keys in the Secret Service via libsecret (OFF = stub, keys cannot be saved)" ON)
+endif()
 if (WIN32)
     add_library(arnday_secret_store STATIC
         src/platform/windows/secret_store_windows.cpp
+    )
+elseif (UNIX AND NOT APPLE AND ARNDAY_USE_LIBSECRET)
+    # Debian/Ubuntu: libsecret-1-dev.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ARNDAY_LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
+    add_library(arnday_secret_store STATIC
+        src/platform/linux/secret_store_libsecret.cpp
     )
 else()
     add_library(arnday_secret_store STATIC
@@ -110,6 +122,8 @@ target_link_libraries(arnday_secret_store
 )
 if (WIN32)
     target_link_libraries(arnday_secret_store PUBLIC advapi32)
+elseif (TARGET PkgConfig::ARNDAY_LIBSECRET)
+    target_link_libraries(arnday_secret_store PRIVATE PkgConfig::ARNDAY_LIBSECRET)
 endif()
 add_library(arnday::secret_store ALIAS arnday_secret_store)
 
@@ -221,30 +235,44 @@ target_link_libraries(arnday
 arnday_deploy_openssl_dlls(arnday)
 
 # -----------------------------------------------------------------------------
-# arnday_shell — the new native shell (M2): C++23 + WebView2 + TypeScript
-# frontend, no Qt. Windows only for now (a WebKitGTK implementation of
-# IWebShell is planned). Off by default so existing builds are unchanged:
+# arnday_shell — the new native shell (M2/M6): C++23 + system web view +
+# TypeScript frontend, no Qt. The web view is chosen per platform:
+#   Windows : Microsoft Edge WebView2 (src/shell/windows)
+#   Linux   : GTK 4 + WebKitGTK 6.0 via pkg-config (src/shell/linux, M6)
+# Off by default so existing builds are unchanged:
 #
-#   cmake -S . -B build -DARNDAY_BUILD_SHELL=ON -DARNDAY_FETCH_WEBVIEW2_SDK=ON
-#         [-DARNDAY_BUILD_QT_GUI=OFF]
+#   cmake -S . -B build -DARNDAY_BUILD_SHELL=ON -DARNDAY_FETCH_WEBVIEW2_SDK=ON   (Windows)
+#   cmake -S . -B build -DARNDAY_BUILD_SHELL=ON -DARNDAY_BUILD_QT_GUI=OFF        (Linux)
 #   (cd shell/frontend && npm ci && npm run build)   # before building
 # -----------------------------------------------------------------------------
-option(ARNDAY_BUILD_SHELL "Build the WebView2 shell (arnday_shell, Windows)" OFF)
+option(ARNDAY_BUILD_SHELL "Build the native shell (arnday_shell): WebView2 on Windows, WebKitGTK on Linux" OFF)
 set(ARNDAY_SHELL_FRONTEND_DIST "${CMAKE_CURRENT_SOURCE_DIR}/shell/frontend/dist" CACHE PATH
     "Built TypeScript frontend (npm run build in shell/frontend)")
 
-if (ARNDAY_BUILD_SHELL)
-    if (NOT WIN32)
-        message(FATAL_ERROR "ARNDAY_BUILD_SHELL: only the Windows (WebView2) shell exists so far.")
-    endif()
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ArndayWebView2.cmake)
-    arnday_find_webview2_sdk()
+# Copy the built frontend next to an executable (<exe dir>/frontend).
+function(arnday_deploy_shell_frontend target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:${target}>/frontend"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARNDAY_SHELL_FRONTEND_DIST}"
+                "$<TARGET_FILE_DIR:${target}>/frontend"
+        COMMENT "Deploying the shell frontend next to ${target}"
+        VERBATIM)
+endfunction()
 
+if (ARNDAY_BUILD_SHELL)
+    if (NOT WIN32 AND NOT (UNIX AND NOT APPLE))
+        message(FATAL_ERROR "ARNDAY_BUILD_SHELL: only the Windows (WebView2) and Linux (WebKitGTK) shells exist.")
+    endif()
     if (NOT EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html")
         message(WARNING
             "ARNday shell: the frontend is not built (${ARNDAY_SHELL_FRONTEND_DIST}/index.html missing).\n"
             "Run: cd shell/frontend && npm ci && npm run build — then build again.")
     endif()
+endif()
+
+if (ARNDAY_BUILD_SHELL AND WIN32)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ArndayWebView2.cmake)
+    arnday_find_webview2_sdk()
 
     add_library(arnday_shell_win STATIC
         src/shell/windows/webview2_shell.cpp
@@ -259,15 +287,30 @@ if (ARNDAY_BUILD_SHELL)
     target_link_libraries(arnday_shell PRIVATE arnday_shell_win)
     arnday_deploy_openssl_dlls(arnday_shell)
 
-    # Copy the built frontend next to the executable (<exe dir>/frontend).
-    function(arnday_deploy_shell_frontend target)
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:${target}>/frontend"
-            COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARNDAY_SHELL_FRONTEND_DIST}"
-                    "$<TARGET_FILE_DIR:${target}>/frontend"
-            COMMENT "Deploying the shell frontend next to ${target}"
-            VERBATIM)
-    endfunction()
+    if (EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html")
+        arnday_deploy_shell_frontend(arnday_shell)
+    endif()
+endif()
+
+if (ARNDAY_BUILD_SHELL AND UNIX AND NOT APPLE)
+    # GTK 4 + WebKitGTK 6.0 (see src/shell/linux/webkitgtk_shell.hpp for why
+    # not GTK 3 + WebKitGTK 4.1). Debian/Ubuntu: libwebkitgtk-6.0-dev libgtk-4-dev.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ARNDAY_WEBKITGTK REQUIRED IMPORTED_TARGET webkitgtk-6.0 gtk4)
+
+    # The web view host alone (no engine): also used by arnday_webkitgtk_shell_test.
+    add_library(arnday_shell_gtk STATIC src/shell/linux/webkitgtk_shell.cpp)
+    arnday_apply_common_settings(arnday_shell_gtk)
+    target_link_libraries(arnday_shell_gtk PUBLIC PkgConfig::ARNDAY_WEBKITGTK)
+
+    # One window + one bridge + one engine (shared with the e2e test).
+    add_library(arnday_shell_linux STATIC src/shell/linux/shell_app.cpp)
+    arnday_apply_common_settings(arnday_shell_linux)
+    target_link_libraries(arnday_shell_linux PUBLIC arnday_shell_gtk arnday::shellbridge)
+
+    add_executable(arnday_shell src/shell/linux/main.cpp)
+    arnday_apply_common_settings(arnday_shell)
+    target_link_libraries(arnday_shell PRIVATE arnday_shell_linux)
     if (EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html")
         arnday_deploy_shell_frontend(arnday_shell)
     endif()
@@ -448,6 +491,19 @@ if (ARNDAY_BUILD_TESTS)
     add_executable(arnday_secret_store_test tests/secret_store_test.cpp)
     target_link_libraries(arnday_secret_store_test PRIVATE arnday_core arnday::secret_store)
     add_test(NAME arnday_secret_store COMMAND arnday_secret_store_test)
+    if (TARGET PkgConfig::ARNDAY_LIBSECRET)
+        # Linux: a real Secret Service round-trip in a private D-Bus session
+        # with a throwaway gnome-keyring (never the user's keyring) ...
+        add_test(NAME arnday_secret_store_libsecret
+                 COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_with_test_keyring.sh"
+                         $<TARGET_FILE:arnday_secret_store_test>)
+        set_tests_properties(arnday_secret_store_libsecret PROPERTIES
+            ENVIRONMENT "ARNDAY_EXPECT_SECRET_SERVICE=1" TIMEOUT 60 SKIP_RETURN_CODE 77)
+        # ... and Unsupported (no plaintext fallback) when no bus is reachable.
+        add_test(NAME arnday_secret_store_no_bus COMMAND arnday_secret_store_test)
+        set_tests_properties(arnday_secret_store_no_bus PROPERTIES ENVIRONMENT
+            "ARNDAY_EXPECT_SECRET_STORE_UNSUPPORTED=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/arnday-no-bus")
+    endif()
 
     add_executable(arnday_version_test tests/version_test.cpp)
     target_link_libraries(arnday_version_test PRIVATE arnday_core)
@@ -611,6 +667,44 @@ if (ARNDAY_BUILD_TESTS)
                 VERBATIM)
             add_test(NAME arnday_shell_e2e COMMAND arnday_shell_e2e_test)
             set_tests_properties(arnday_shell_e2e PROPERTIES TIMEOUT 180)
+        endif()
+    endif()
+
+    # --- M6 Linux shell tests (WebKitGTK) --------------------------------------
+    # Display tests run under xvfb-run when it is installed (headless CI);
+    # without a display they exit 77 and ctest reports them as skipped.
+    if (TARGET arnday_shell_gtk)
+        find_program(ARNDAY_XVFB_RUN xvfb-run)
+        set(_arnday_display_wrapper "")
+        if (ARNDAY_XVFB_RUN)
+            set(_arnday_display_wrapper "${ARNDAY_XVFB_RUN}" -a -s "-screen 0 1280x1024x24")
+        endif()
+
+        add_executable(arnday_webkitgtk_shell_test tests/webkitgtk_shell_test.cpp)
+        arnday_apply_common_settings(arnday_webkitgtk_shell_test)
+        target_link_libraries(arnday_webkitgtk_shell_test PRIVATE arnday_shell_gtk nlohmann_json::nlohmann_json)
+        add_test(NAME arnday_webkitgtk_shell
+                 COMMAND ${_arnday_display_wrapper} $<TARGET_FILE:arnday_webkitgtk_shell_test> "${ARNDAY_SHELL_FRONTEND_DIST}")
+        set_tests_properties(arnday_webkitgtk_shell PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+    endif()
+
+    # Linux counterpart of the shell e2e (same self-test page, same checks).
+    if (TARGET arnday_shell_linux)
+        add_executable(arnday_shell_e2e_test tests/shell_e2e_linux.cpp)
+        set_target_properties(arnday_shell_e2e_test PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/shell_e2e")
+        arnday_apply_common_settings(arnday_shell_e2e_test)
+        target_link_libraries(arnday_shell_e2e_test PRIVATE arnday_shell_linux arnday::dev)
+        set(_selftest_dir "${ARNDAY_SHELL_FRONTEND_DIST}/../dist-selftest")
+        if (EXISTS "${ARNDAY_SHELL_FRONTEND_DIST}/index.html" AND EXISTS "${_selftest_dir}/selftest.html")
+            arnday_deploy_shell_frontend(arnday_shell_e2e_test)
+            add_custom_command(TARGET arnday_shell_e2e_test POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${_selftest_dir}"
+                        "$<TARGET_FILE_DIR:arnday_shell_e2e_test>/frontend"
+                VERBATIM)
+            add_test(NAME arnday_shell_e2e
+                     COMMAND ${_arnday_display_wrapper} $<TARGET_FILE:arnday_shell_e2e_test>)
+            set_tests_properties(arnday_shell_e2e PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
         endif()
     endif()
 
